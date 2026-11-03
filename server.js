@@ -460,6 +460,18 @@ app.use("/api/student/chapters-progress", require("./routes/student/chapters-pro
 // Import et utilisation des routes pour les quizzs en fonction des chapitres
 app.use("/api/student/quiz-chapters", require("./routes/student/quizChapters"));
 
+// Import et utilisation des routes de formulaires
+const formsRouter = require("./routes/forms");
+app.use("/api/forms", formsRouter);
+
+// Import et utilisation des routes de commerciaux
+const commercialRouter = require("./routes/commercial");
+app.use("/api/commercial", commercialRouter);
+
+// Import et utilisation des routes admin pour les commerciaux
+const adminCommercialRouter = require("./routes/admin/commercial");
+app.use("/api/admin/commercial", adminCommercialRouter);
+
 // Port
 const PORT = process.env.PORT || 5000;
 

@@ -8,6 +8,12 @@ import AdminLayout from './components/layout/AdminLayout';
 import AdminDashboard from './pages/admin/Dashboard';
 import StudentLayout from './components/layout/StudentLayout';
 import StudentDashboard from './pages/student/Dashboard';
+import CommercialLayout from './components/layout/CommercialLayout';
+import CommercialDashboard from './pages/commercial/Dashboard';
+import CommercialNewVisit from './pages/commercial/NewVisit';
+import CommercialSchools from './pages/commercial/Schools';
+import CommercialReports from './pages/commercial/Reports';
+import CommercialProfile from './pages/commercial/Profile';
 
 // Pages Admin
 import Groups from './pages/admin/Groups';
@@ -24,6 +30,13 @@ import Tips from './pages/admin/Tips';
 import QuestionBank from './pages/admin/QuestionBank';
 import Subjects from './pages/admin/Subjects';
 import Schools from './pages/admin/Schools';
+import Forms from './pages/admin/Forms';
+import FormBuilder from './pages/admin/FormBuilder';
+import AdminCommercialTeam from './pages/admin/CommercialTeam';
+import AdminCommercialVisits from './pages/admin/CommercialVisits';
+import AdminCommercialVisitDetail from './pages/admin/CommercialVisitDetail';
+import CommercialObjectives from './pages/admin/CommercialObjectives';
+import CommercialCommissions from './pages/admin/CommercialCommissions';
 
 // Pages Élève (alias pour éviter les conflits)
 import StudentExercises from './pages/student/Exercises';
@@ -82,8 +95,12 @@ function RedirectIfAuthenticated({ children }) {
   if (loading) return <LoadingScreen />;
 
   if (user) {
-    // Redirige directement vers le bon dashboard selon le rôle
-    const target = user.role === 'admin' ? '/admin' : '/student';
+    const target =
+      user.role === 'admin'
+        ? '/admin'
+        : user.role === 'commercial'
+          ? '/commercial'
+          : '/student';
     return <Navigate to={target} replace />;
   }
 
@@ -99,15 +116,11 @@ function AppContent() {
 
   return (
     <>
-      {/* ✅ Gestionnaire de notifications push
-          - Monté uniquement si l'utilisateur est connecté
-          - Évite les appels API 401 en boucle sur /login, /register, etc. */}
       {user && <PushNotificationManager />}
 
       <Routes>
         {/* -------------------- Routes publiques -------------------- */}
 
-        {/* Login — redirige directement vers le dashboard si déjà connecté */}
         <Route
           path="/login"
           element={
@@ -117,7 +130,6 @@ function AppContent() {
           }
         />
 
-        {/* Register — idem */}
         <Route
           path="/register"
           element={
@@ -127,7 +139,6 @@ function AppContent() {
           }
         />
 
-        {/* Routes publiques indépendantes */}
         <Route path="/invite/:token" element={<InviteLanding />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
@@ -136,7 +147,6 @@ function AppContent() {
         <Route path="/verify-email-pending" element={<VerifyEmailPending />} />
 
         {/* -------------------- Route racine -------------------- */}
-        {/* Non connecté → LandingPage | Connecté → redirection directe vers dashboard */}
         <Route
           path="/"
           element={
@@ -144,7 +154,13 @@ function AppContent() {
               <LandingPage />
             ) : (
               <Navigate
-                to={user.role === 'admin' ? '/admin' : '/student'}
+                to={
+                  user.role === 'admin'
+                    ? '/admin'
+                    : user.role === 'commercial'
+                      ? '/commercial'
+                      : '/student'
+                }
                 replace
               />
             )
@@ -162,6 +178,11 @@ function AppContent() {
         >
           <Route index element={<AdminDashboard />} />
           <Route path="students" element={<Students />} />
+          <Route path="commercial" element={<AdminCommercialTeam />} />
+          <Route path="commercial/visits" element={<AdminCommercialVisits />} />
+          <Route path="commercial/visits/:id" element={<AdminCommercialVisitDetail />} />
+          <Route path="commercial/objectives" element={<CommercialObjectives />} />
+          <Route path="commercial/commissions" element={<CommercialCommissions />} />
           <Route path="groups" element={<Groups />} />
           <Route path="chapters" element={<Chapters />} />
           <Route path="subjects" element={<Subjects />} />
@@ -174,6 +195,8 @@ function AppContent() {
           <Route path="support" element={<Support />} />
           <Route path="invitations" element={<Invitations />} />
           <Route path="tips" element={<Tips />} />
+          <Route path="forms" element={<Forms />} />
+          <Route path="forms/:id" element={<FormBuilder />} />
           <Route path="question-bank" element={<QuestionBank />} />
         </Route>
 
@@ -197,6 +220,22 @@ function AppContent() {
           <Route path="support" element={<StudentSupport />} />
           <Route path="tips" element={<StudentTips />} />
           <Route path="change-class" element={<ChangeClass />} />
+        </Route>
+
+        {/* -------------------- Routes Commercial -------------------- */}
+        <Route
+          path="/commercial"
+          element={
+            <PrivateRoute role="commercial">
+              <CommercialLayout />
+            </PrivateRoute>
+          }
+        >
+          <Route index element={<CommercialDashboard />} />
+          <Route path="schools" element={<CommercialSchools />} />
+          <Route path="new-visit" element={<CommercialNewVisit />} />
+          <Route path="reports" element={<CommercialReports />} />
+          <Route path="profile" element={<CommercialProfile />} />
         </Route>
 
         {/* -------------------- 404 -------------------- */}

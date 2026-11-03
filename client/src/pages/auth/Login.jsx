@@ -48,8 +48,18 @@ const Login = () => {
     setEmailNotVerified(false);
     setLoading(true);
     try {
-      await login(email, password);
-      navigate('/');
+      const loggedUser = await login(email, password);
+      // Redirection explicite par rôle (admin / commercial / student)
+      // Si login() ne renvoie pas l'utilisateur, on retombe sur '/' qui
+      // déclenche la redirection automatique définie dans App.jsx.
+      const target = loggedUser
+        ? loggedUser.role === 'admin'
+          ? '/admin'
+          : loggedUser.role === 'commercial'
+            ? '/commercial'
+            : '/student'
+        : '/';
+      navigate(target, { replace: true });
     } catch (err) {
       const data = err.response?.data;
       if (data?.code === 'EMAIL_NOT_VERIFIED' || data?.error?.includes('Email non vérifié')) {

@@ -1,0 +1,38 @@
+config:
+  target: 'https://exomaster-production.up.railway.app'
+  phases:
+    - duration: 60
+      arrivalRate: 10
+      name: "Charge constante 10/s"
+    - duration: 60
+      arrivalRate: 20
+      name: "Charge 20/s"
+    - duration: 30
+      arrivalRate: 50
+      name: "Pic 50/s"
+  defaults:
+    headers:
+      Authorization: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6MjIsImVtYWlsIjoid2lsbHlibGFjazM2OUBnbWFpbC5jb20iLCJyb2xlIjoic3R1ZGVudCIsImlhdCI6MTc5MzIwMDIzNiwiZXhwIjoxNzkzMjg2NjM2fQ.nJv1XQHeGug8AS2s7OXRdfQpVNHc67j1mMynCCkRcyw"
+      Content-Type: "application/json"
+
+scenarios:
+  - name: "Navigation élève"
+    flow:
+      - get:
+          url: "/api/payments/status"
+      - think: 1
+      - get:
+          url: "/api/quizzes/available"
+      - think: 2
+      - get:
+          url: "/api/exercises/student/available"
+      - think: 1
+      - get:
+          url: "/api/challenges/pending"
+      - think: 2
+      - get:
+          url: "/api/student/stats"
+      - think: 1
+      - get:
+          url: "/api/student/gamification"
+      - think: 3

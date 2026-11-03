@@ -3,7 +3,8 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard, Users, BookOpen, FileText, HelpCircle, CreditCard, Settings,
-  LogOut, ChevronRight, Swords, Ticket, Menu, X, Mail, Lightbulb, Database, GraduationCap
+  LogOut, ChevronRight, Swords, Ticket, Menu, X, Mail, Lightbulb, Database, GraduationCap,
+  Target, Wallet
 } from 'lucide-react';
 import logo from '../../assets/exo_master_logo.png';
 import NotificationBell from '../../components/common/NotificationBell';
@@ -32,6 +33,10 @@ const AdminLayout = () => {
     { path: '/admin/challenges', icon: Swords, label: 'Challenges' },
     { path: '/admin/invitations', icon: Mail, label: 'Invitations' },
     { path: '/admin/tips', icon: Lightbulb, label: 'Astuces' },
+    { path: '/admin/forms', icon: FileText, label: 'Formulaires terrain' },
+    { path: '/admin/commercial', icon: Users, label: 'Commerciaux' },
+    { path: '/admin/commercial/objectives', icon: Target, label: 'Objectifs' },
+    { path: '/admin/commercial/commissions', icon: Wallet, label: 'Commissions' },
     { path: '/admin/payments', icon: CreditCard, label: 'Paiements' },
     { path: '/admin/settings', icon: Settings, label: 'Paramètres' },
     { path: '/admin/support', icon: Ticket, label: 'Support' },
