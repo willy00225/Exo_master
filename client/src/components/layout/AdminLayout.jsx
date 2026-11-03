@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard, Users, BookOpen, FileText, HelpCircle, CreditCard, Settings,
   LogOut, ChevronRight, Swords, Ticket, Menu, X, Mail, Lightbulb, Database, GraduationCap,
-  Target, Wallet
+  Eye, Target, Wallet, Gauge
 } from 'lucide-react';
 import logo from '../../assets/exo_master_logo.png';
 import NotificationBell from '../../components/common/NotificationBell';
@@ -13,7 +13,9 @@ import AdminSupportButton from '../../components/common/AdminSupportButton';
 const AdminLayout = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState({});
 
   const handleLogout = () => {
     logout();
@@ -21,26 +23,50 @@ const AdminLayout = () => {
   };
 
   const navItems = [
-    { path: '/admin', icon: LayoutDashboard, label: 'Tableau de bord', end: true },
-    { path: '/admin/students', icon: Users, label: 'Élèves' },
-    { path: '/admin/groups', icon: Users, label: 'Classes' },
-    { path: '/admin/subjects', icon: GraduationCap, label: 'Matières' },
-    { path: '/admin/schools', icon: GraduationCap, label: 'Écoles' },
-    { path: '/admin/chapters', icon: BookOpen, label: 'Chapitres' },
-    { path: '/admin/exercises', icon: FileText, label: 'Exercices' },
-    { path: '/admin/quizzes', icon: HelpCircle, label: 'Quiz' },
-    { path: '/admin/question-bank', icon: Database, label: 'Banque de questions' },
-    { path: '/admin/challenges', icon: Swords, label: 'Challenges' },
-    { path: '/admin/invitations', icon: Mail, label: 'Invitations' },
-    { path: '/admin/tips', icon: Lightbulb, label: 'Astuces' },
-    { path: '/admin/forms', icon: FileText, label: 'Formulaires terrain' },
-    { path: '/admin/commercial', icon: Users, label: 'Commerciaux' },
-    { path: '/admin/commercial/objectives', icon: Target, label: 'Objectifs' },
-    { path: '/admin/commercial/commissions', icon: Wallet, label: 'Commissions' },
-    { path: '/admin/payments', icon: CreditCard, label: 'Paiements' },
-    { path: '/admin/settings', icon: Settings, label: 'Paramètres' },
-    { path: '/admin/support', icon: Ticket, label: 'Support' },
+    { type: 'item', path: '/admin', icon: LayoutDashboard, label: 'Tableau de bord', end: true },
+    { type: 'item', path: '/admin/students', icon: Users, label: 'Élèves' },
+    { type: 'item', path: '/admin/groups', icon: Users, label: 'Classes' },
+    { type: 'item', path: '/admin/subjects', icon: GraduationCap, label: 'Matières' },
+    { type: 'item', path: '/admin/schools', icon: GraduationCap, label: 'Écoles' },
+    { type: 'item', path: '/admin/chapters', icon: BookOpen, label: 'Chapitres' },
+    { type: 'item', path: '/admin/exercises', icon: FileText, label: 'Exercices' },
+    { type: 'item', path: '/admin/quizzes', icon: HelpCircle, label: 'Quiz' },
+    { type: 'item', path: '/admin/question-bank', icon: Database, label: 'Banque de questions' },
+    { type: 'item', path: '/admin/challenges', icon: Swords, label: 'Challenges' },
+    { type: 'item', path: '/admin/invitations', icon: Mail, label: 'Invitations' },
+    { type: 'item', path: '/admin/tips', icon: Lightbulb, label: 'Astuces' },
+    { type: 'item', path: '/admin/forms', icon: FileText, label: 'Formulaires terrain' },
+    {
+      type: 'group',
+      key: 'commercial',
+      icon: Users,
+      label: 'Commerciaux',
+      basePath: '/admin/commercial',
+      children: [
+        { path: '/admin/commercial', icon: Gauge, label: "Vue d'ensemble", end: true },
+        { path: '/admin/commercial/visits', icon: Eye, label: 'Visites terrain' },
+        { path: '/admin/commercial/objectives', icon: Target, label: 'Objectifs' },
+        { path: '/admin/commercial/commissions', icon: Wallet, label: 'Commissions' },
+      ],
+    },
+    { type: 'item', path: '/admin/payments', icon: CreditCard, label: 'Paiements' },
+    { type: 'item', path: '/admin/settings', icon: Settings, label: 'Paramètres' },
+    { type: 'item', path: '/admin/support', icon: Ticket, label: 'Support' },
   ];
+
+  // Auto-ouvrir le groupe si on est sur une de ses routes
+  useEffect(() => {
+    navItems.forEach((item) => {
+      if (item.type === 'group' && location.pathname.startsWith(item.basePath)) {
+        setOpenGroups((prev) => ({ ...prev, [item.key]: true }));
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
+
+  const toggleGroup = (key) => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const NavContent = () => (
     <>
@@ -68,25 +94,83 @@ const AdminLayout = () => {
 
       {/* Navigation */}
       <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
-        {navItems.map((item) => (
-          <NavLink
-            key={item.path}
-            to={item.path}
-            end={item.end}
-            onClick={() => setSidebarOpen(false)}
-            className={({ isActive }) =>
-              `flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
-                isActive
-                  ? 'bg-gradient-to-r from-violet-600/20 to-cyan-600/20 text-violet-200 border-l-2 border-violet-400 shadow-sm'
-                  : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
-              }`
-            }
-          >
-            <item.icon size={20} />
-            <span className="flex-1">{item.label}</span>
-            <ChevronRight size={16} className="opacity-50" />
-          </NavLink>
-        ))}
+        {navItems.map((item) => {
+          // ---- Item simple ----
+          if (item.type === 'item') {
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                end={item.end}
+                onClick={() => setSidebarOpen(false)}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
+                    isActive
+                      ? 'bg-gradient-to-r from-violet-600/20 to-cyan-600/20 text-violet-200 border-l-2 border-violet-400 shadow-sm'
+                      : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
+                  }`
+                }
+              >
+                <item.icon size={20} />
+                <span className="flex-1">{item.label}</span>
+                <ChevronRight size={16} className="opacity-50" />
+              </NavLink>
+            );
+          }
+
+          // ---- Groupe accordéon ----
+          const isOpen = !!openGroups[item.key];
+          const isGroupActive = location.pathname.startsWith(item.basePath);
+
+          return (
+            <div key={item.key}>
+              {/* Parent */}
+              <button
+                type="button"
+                onClick={() => toggleGroup(item.key)}
+                className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors w-full text-left ${
+                  isGroupActive
+                    ? 'text-violet-200'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
+                }`}
+                aria-expanded={isOpen}
+              >
+                <item.icon size={20} className={isGroupActive ? 'text-violet-400' : ''} />
+                <span className="flex-1">{item.label}</span>
+                <ChevronRight
+                  size={16}
+                  className={`opacity-60 transition-transform duration-200 ${
+                    isOpen ? 'rotate-90' : ''
+                  }`}
+                />
+              </button>
+
+              {/* Enfants */}
+              {isOpen && (
+                <div className="mt-1 ml-4 pl-3 border-l border-white/10 space-y-1">
+                  {item.children.map((child) => (
+                    <NavLink
+                      key={child.path}
+                      to={child.path}
+                      end={child.end}
+                      onClick={() => setSidebarOpen(false)}
+                      className={({ isActive }) =>
+                        `flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-colors ${
+                          isActive
+                            ? 'bg-gradient-to-r from-violet-600/20 to-cyan-600/20 text-violet-200 border-l-2 border-violet-400 -ml-[13px] pl-[11px]'
+                            : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
+                        }`
+                      }
+                    >
+                      <child.icon size={14} />
+                      <span className="flex-1">{child.label}</span>
+                    </NavLink>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </nav>
 
       {/* Déconnexion */}
