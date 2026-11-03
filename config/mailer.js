@@ -107,4 +107,38 @@ const sendVerificationEmail = async (user, token) => {
   return sendMail({ to: user.email, subject: 'Vérifiez votre adresse email - EXO MASTER', html: content });
 };
 
-module.exports = { sendMail, sendPasswordResetEmail, sendVerificationEmail };
+const sendCommercialWelcomeEmail = async ({ name, email, tempPassword, loginUrl, isReset = false }) => {
+  const subject = isReset
+    ? 'Votre mot de passe a été réinitialisé - EXO MASTER'
+    : 'Bienvenue chez EXO MASTER - Votre compte commercial';
+
+  const credentialsBlock = `
+    <div style="background:#1e293b; padding:20px; border-radius:8px; margin:20px 0; text-align:center;">
+      <p style="margin:5px 0; color:#fff;"><strong>Email :</strong> ${email}</p>
+      <p style="margin:5px 0; color:#fff;"><strong>Mot de passe temporaire :</strong></p>
+      <p style="font-size:24px; font-weight:bold; color:#06B6D4; margin:10px 0; letter-spacing:2px;">${tempPassword}</p>
+    </div>
+    <div style="text-align:center; margin:30px 0;">
+      <a href="${loginUrl}" style="display:inline-block; background: linear-gradient(135deg, #8B5CF6, #06B6D4); color:#ffffff; text-decoration:none; padding: 14px 40px; border-radius: 30px; font-weight: bold;">Se connecter</a>
+    </div>
+    <p>Nous vous recommandons de changer ce mot de passe dès votre prochaine connexion.</p>
+  `;
+
+  const content = isReset
+    ? `
+      <p>Bonjour ${name},</p>
+      <p>Votre mot de passe a été réinitialisé par l'administrateur.</p>
+      <p>Voici vos nouveaux identifiants :</p>
+      ${credentialsBlock}
+    `
+    : `
+      <p>Bonjour ${name},</p>
+      <p>Votre compte commercial a été créé sur <strong>EXO MASTER</strong>. Voici vos identifiants de connexion :</p>
+      ${credentialsBlock}
+      <p>Bienvenue dans l'équipe ! 🚀</p>
+    `;
+
+  return sendMail({ to: email, subject, html: content });
+};
+
+module.exports = { sendMail, sendPasswordResetEmail, sendVerificationEmail, sendCommercialWelcomeEmail };

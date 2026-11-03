@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Users, School, Clock, CheckCircle, TrendingUp, Trophy,
   Loader, AlertCircle, RefreshCw, MapPin, Camera, Eye, Target,
-  Wallet
+  Wallet, UserPlus
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -91,14 +91,23 @@ const AdminCommercialTeam = () => {
             Vue temps réel — rafraîchissement automatique toutes les 30s
           </p>
         </div>
-        <button
-          onClick={handleRefresh}
-          disabled={refreshing}
-          className="self-start inline-flex items-center gap-2 px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-slate-300 hover:bg-white/10 transition-colors active:scale-95 disabled:opacity-50"
-        >
-          <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
-          Actualiser
-        </button>
+        <div className="flex gap-2 self-start">
+          <Link
+            to="/admin/commercial/add"
+            className="inline-flex items-center gap-2 bg-gradient-to-r from-violet-600 to-cyan-600 text-white px-4 py-2 rounded-lg font-medium hover:from-violet-700 hover:to-cyan-700 transition-colors active:scale-95"
+          >
+            <UserPlus size={16} />
+            Ajouter un commercial
+          </Link>
+          <button
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="inline-flex items-center gap-2 px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-slate-300 hover:bg-white/10 transition-colors active:scale-95 disabled:opacity-50"
+            aria-label="Actualiser"
+          >
+            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
+          </button>
+        </div>
       </div>
 
       {/* Compteurs */}
@@ -130,14 +139,27 @@ const AdminCommercialTeam = () => {
       </div>
 
       {/* Raccourcis */}
-      <div className="grid grid-cols-2 gap-3">
-        <Link to="/admin/commercial/objectives" className="flex items-center gap-3 bg-white/5 border border-white/10 rounded-xl p-3 hover:bg-white/10 transition-colors">
-          <Target size={20} className="text-violet-400" />
-          <span className="text-white text-sm font-medium">Gérer les objectifs</span>
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+        <Link
+          to="/admin/commercial/list"
+          className="flex items-center gap-3 bg-white/5 border border-white/10 rounded-xl p-3 hover:bg-white/10 transition-colors"
+        >
+          <Users size={20} className="text-violet-400" />
+          <span className="text-white text-sm font-medium">Tous les commerciaux</span>
         </Link>
-        <Link to="/admin/commercial/commissions" className="flex items-center gap-3 bg-white/5 border border-white/10 rounded-xl p-3 hover:bg-white/10 transition-colors">
+        <Link
+          to="/admin/commercial/objectives"
+          className="flex items-center gap-3 bg-white/5 border border-white/10 rounded-xl p-3 hover:bg-white/10 transition-colors"
+        >
+          <Target size={20} className="text-violet-400" />
+          <span className="text-white text-sm font-medium">Objectifs</span>
+        </Link>
+        <Link
+          to="/admin/commercial/commissions"
+          className="flex items-center gap-3 bg-white/5 border border-white/10 rounded-xl p-3 hover:bg-white/10 transition-colors"
+        >
           <Wallet size={20} className="text-cyan-400" />
-          <span className="text-white text-sm font-medium">Gérer les commissions</span>
+          <span className="text-white text-sm font-medium">Commissions</span>
         </Link>
       </div>
 

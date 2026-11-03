@@ -3,6 +3,9 @@ const router = express.Router();
 const pool = require('../../config/db');
 const auth = require('../../middleware/auth');
 const admin = require('../../middleware/admin');
+const bcrypt = require('bcrypt');
+const crypto = require('crypto');
+const { sendCommercialWelcomeEmail } = require('../../config/mailer');
 
 router.use(auth);
 router.use(admin);
@@ -656,6 +659,101 @@ router.put('/visits/:id/contract', async (req, res) => {
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Visite introuvable.' });
     res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Erreur.' });
+  }
+});
+
+// =====================================================================
+// CREATE COMMERCIAL — Admin crée un compte commercial
+// =====================================================================
+router.post('/create', async (req, res) => {
+  try {
+    const { name, email, phone, zone, commission_rate } = req.body;
+
+    if (!name || !email) {
+      return res.status(400).json({ error: 'Nom et email requis.' });
+    }
+
+    // Vérifier email unique
+    const existing = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
+    if (existing.rows.length > 0) {
+      return res.status(400).json({ error: 'Cet email est déjà utilisé.' });
+    }
+
+    // Générer mot de passe temporaire lisible (ex: Exo-A1B2C3D4)
+    const tempPassword = 'Exo-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    const hashedPassword = await bcrypt.hash(tempPassword, 10);
+
+    // Créer l'utilisateur (email vérifié directement — c'est l'admin qui crée)
+    const result = await pool.query(
+      `INSERT INTO users
+        (name, email, password, role, email_verified, phone, zone, commission_rate, hired_at)
+       VALUES ($1, $2, $3, 'commercial', true, $4, $5, $6, CURRENT_DATE)
+       RETURNING id, name, email, phone, zone, commission_rate, hired_at`,
+      [name, email, hashedPassword, phone || null, zone || null, commission_rate || 0]
+    );
+
+    // Envoi email (non bloquant — l'admin a le mot de passe de toute façon)
+    try {
+      await sendCommercialWelcomeEmail({
+        name,
+        email,
+        tempPassword,
+        loginUrl: `${process.env.FRONTEND_URL || 'http://localhost:5173'}/login`,
+      });
+    } catch (mailErr) {
+      console.error('Erreur envoi email commercial:', mailErr.message);
+    }
+
+    res.status(201).json({
+      user: result.rows[0],
+      tempPassword, // ⚠️ renvoyé une seule fois à l'admin pour affichage
+      message: 'Compte commercial créé. Email envoyé avec mot de passe temporaire.',
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Erreur lors de la création.' });
+  }
+});
+
+// =====================================================================
+// RESET PASSWORD COMMERCIAL — Admin régénère un mot de passe temporaire
+// =====================================================================
+router.put('/:id/reset-password', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const check = await pool.query(
+      "SELECT id, name, email FROM users WHERE id = $1 AND role = 'commercial'",
+      [id]
+    );
+    if (check.rows.length === 0) {
+      return res.status(404).json({ error: 'Commercial introuvable.' });
+    }
+
+    const tempPassword = 'Exo-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    const hashedPassword = await bcrypt.hash(tempPassword, 10);
+
+    await pool.query('UPDATE users SET password = $1 WHERE id = $2', [hashedPassword, id]);
+
+    try {
+      await sendCommercialWelcomeEmail({
+        name: check.rows[0].name,
+        email: check.rows[0].email,
+        tempPassword,
+        loginUrl: `${process.env.FRONTEND_URL || 'http://localhost:5173'}/login`,
+        isReset: true,
+      });
+    } catch (mailErr) {
+      console.error('Erreur email reset:', mailErr.message);
+    }
+
+    res.json({
+      tempPassword,
+      message: 'Nouveau mot de passe généré et email envoyé.',
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Erreur.' });

@@ -37,6 +37,8 @@ import AdminCommercialVisits from './pages/admin/CommercialVisits';
 import AdminCommercialVisitDetail from './pages/admin/CommercialVisitDetail';
 import CommercialObjectives from './pages/admin/CommercialObjectives';
 import CommercialCommissions from './pages/admin/CommercialCommissions';
+import AddCommercial from './pages/admin/AddCommercial';
+import CommercialList from './pages/admin/CommercialList';
 
 // Pages Élève (alias pour éviter les conflits)
 import StudentExercises from './pages/student/Exercises';
@@ -179,6 +181,8 @@ function AppContent() {
           <Route index element={<AdminDashboard />} />
           <Route path="students" element={<Students />} />
           <Route path="commercial" element={<AdminCommercialTeam />} />
+          <Route path="commercial/add" element={<AddCommercial />} />
+          <Route path="commercial/list" element={<CommercialList />} />
           <Route path="commercial/visits" element={<AdminCommercialVisits />} />
           <Route path="commercial/visits/:id" element={<AdminCommercialVisitDetail />} />
           <Route path="commercial/objectives" element={<CommercialObjectives />} />

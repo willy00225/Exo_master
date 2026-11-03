@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard, Users, BookOpen, FileText, HelpCircle, CreditCard, Settings,
   LogOut, ChevronRight, Swords, Ticket, Menu, X, Mail, Lightbulb, Database, GraduationCap,
-  Eye, Target, Wallet, Gauge
+  Eye, Target, Wallet, Gauge, UserCircle, UserPlus
 } from 'lucide-react';
 import logo from '../../assets/exo_master_logo.png';
 import NotificationBell from '../../components/common/NotificationBell';
@@ -23,42 +23,96 @@ const AdminLayout = () => {
   };
 
   const navItems = [
+    // =========================
+    // Tableau de bord (item)
+    // =========================
     { type: 'item', path: '/admin', icon: LayoutDashboard, label: 'Tableau de bord', end: true },
-    { type: 'item', path: '/admin/students', icon: Users, label: 'Élèves' },
-    { type: 'item', path: '/admin/groups', icon: Users, label: 'Classes' },
-    { type: 'item', path: '/admin/subjects', icon: GraduationCap, label: 'Matières' },
-    { type: 'item', path: '/admin/schools', icon: GraduationCap, label: 'Écoles' },
-    { type: 'item', path: '/admin/chapters', icon: BookOpen, label: 'Chapitres' },
-    { type: 'item', path: '/admin/exercises', icon: FileText, label: 'Exercices' },
-    { type: 'item', path: '/admin/quizzes', icon: HelpCircle, label: 'Quiz' },
-    { type: 'item', path: '/admin/question-bank', icon: Database, label: 'Banque de questions' },
-    { type: 'item', path: '/admin/challenges', icon: Swords, label: 'Challenges' },
-    { type: 'item', path: '/admin/invitations', icon: Mail, label: 'Invitations' },
-    { type: 'item', path: '/admin/tips', icon: Lightbulb, label: 'Astuces' },
-    { type: 'item', path: '/admin/forms', icon: FileText, label: 'Formulaires terrain' },
+
+    // =========================
+    // Groupe PÉDAGOGIE
+    // =========================
+    {
+      type: 'group',
+      key: 'pedagogy',
+      icon: BookOpen,
+      label: 'Pédagogie',
+      basePaths: [
+        '/admin/students',
+        '/admin/groups',
+        '/admin/subjects',
+        '/admin/schools',
+        '/admin/chapters',
+        '/admin/exercises',
+        '/admin/quizzes',
+        '/admin/question-bank',
+        '/admin/challenges',
+        '/admin/tips',
+      ],
+      children: [
+        { path: '/admin/students', icon: Users, label: 'Élèves' },
+        { path: '/admin/groups', icon: Users, label: 'Classes' },
+        { path: '/admin/subjects', icon: GraduationCap, label: 'Matières' },
+        { path: '/admin/schools', icon: GraduationCap, label: 'Écoles' },
+        { path: '/admin/chapters', icon: BookOpen, label: 'Chapitres' },
+        { path: '/admin/exercises', icon: FileText, label: 'Exercices' },
+        { path: '/admin/quizzes', icon: HelpCircle, label: 'Quiz' },
+        { path: '/admin/question-bank', icon: Database, label: 'Banque de questions' },
+        { path: '/admin/challenges', icon: Swords, label: 'Challenges' },
+        { path: '/admin/tips', icon: Lightbulb, label: 'Astuces' },
+      ],
+    },
+
+    // =========================
+    // Groupe COMMERCIAUX (regroupe tout ce qui concerne les commerciaux, y compris les formulaires terrain)
+    // =========================
     {
       type: 'group',
       key: 'commercial',
       icon: Users,
       label: 'Commerciaux',
-      basePath: '/admin/commercial',
+      basePaths: ['/admin/commercial', '/admin/forms'],
       children: [
         { path: '/admin/commercial', icon: Gauge, label: "Vue d'ensemble", end: true },
+        { path: '/admin/commercial/list', icon: UserCircle, label: 'Mes commerciaux' },
+        { path: '/admin/commercial/add', icon: UserPlus, label: 'Ajouter un commercial' },
         { path: '/admin/commercial/visits', icon: Eye, label: 'Visites terrain' },
         { path: '/admin/commercial/objectives', icon: Target, label: 'Objectifs' },
         { path: '/admin/commercial/commissions', icon: Wallet, label: 'Commissions' },
+        { path: '/admin/forms', icon: FileText, label: 'Formulaires terrain' },
       ],
     },
-    { type: 'item', path: '/admin/payments', icon: CreditCard, label: 'Paiements' },
-    { type: 'item', path: '/admin/settings', icon: Settings, label: 'Paramètres' },
-    { type: 'item', path: '/admin/support', icon: Ticket, label: 'Support' },
+
+    // =========================
+    // Groupe SYSTÈME
+    // =========================
+    {
+      type: 'group',
+      key: 'system',
+      icon: Settings,
+      label: 'Système',
+      basePaths: [
+        '/admin/payments',
+        '/admin/invitations',
+        '/admin/settings',
+        '/admin/support',
+      ],
+      children: [
+        { path: '/admin/payments', icon: CreditCard, label: 'Paiements' },
+        { path: '/admin/invitations', icon: Mail, label: 'Invitations' },
+        { path: '/admin/settings', icon: Settings, label: 'Paramètres' },
+        { path: '/admin/support', icon: Ticket, label: 'Support' },
+      ],
+    },
   ];
 
-  // Auto-ouvrir le groupe si on est sur une de ses routes
+  // Auto-ouvrir le(s) groupe(s) correspondant à la route courante
   useEffect(() => {
     navItems.forEach((item) => {
-      if (item.type === 'group' && location.pathname.startsWith(item.basePath)) {
-        setOpenGroups((prev) => ({ ...prev, [item.key]: true }));
+      if (item.type === 'group') {
+        const paths = item.basePaths || (item.basePath ? [item.basePath] : []);
+        if (paths.some((p) => location.pathname.startsWith(p))) {
+          setOpenGroups((prev) => ({ ...prev, [item.key]: true }));
+        }
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -120,7 +174,8 @@ const AdminLayout = () => {
 
           // ---- Groupe accordéon ----
           const isOpen = !!openGroups[item.key];
-          const isGroupActive = location.pathname.startsWith(item.basePath);
+          const paths = item.basePaths || (item.basePath ? [item.basePath] : []);
+          const isGroupActive = paths.some((p) => location.pathname.startsWith(p));
 
           return (
             <div key={item.key}>
@@ -199,7 +254,7 @@ const AdminLayout = () => {
         </button>
       </div>
 
-      {/* Overlay mobile — rendu conditionnel simple */}
+      {/* Overlay mobile */}
       {sidebarOpen && (
         <div
           className="lg:hidden fixed inset-0 z-40 bg-black/50 backdrop-blur-sm"
@@ -207,12 +262,12 @@ const AdminLayout = () => {
         />
       )}
 
-      {/* Sidebar desktop (toujours visible sur grand écran) */}
+      {/* Sidebar desktop */}
       <aside className="hidden lg:flex w-72 bg-white/5 backdrop-blur-xl border-r border-white/10 flex-col shadow-2xl">
         <NavContent />
       </aside>
 
-      {/* Drawer mobile — transition CSS (pas de Framer Motion) */}
+      {/* Drawer mobile */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-72 bg-slate-900/95 backdrop-blur-xl border-r border-white/10 flex flex-col shadow-2xl lg:hidden transition-transform duration-300 ease-out ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
