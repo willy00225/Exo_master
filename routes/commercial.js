@@ -76,7 +76,7 @@ router.get('/dashboard', async (req, res) => {
 
     // Prochaines actions
     const nextActions = await pool.query(
-      `SELECT id, next_action, next_action_date,
+      `SELECT fv.id, fv.next_action, fv.next_action_date,
               p.school_name AS prospect_name
        FROM field_visits fv
        LEFT JOIN prospects p ON p.id = fv.prospect_id
@@ -350,6 +350,24 @@ router.post('/daily-report', async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Erreur lors de l\'enregistrement du point.' });
+  }
+});
+
+// ---------------------------------------------------------------------
+// GET /api/commercial/daily-report/:date — Lire le point d'un jour
+// ---------------------------------------------------------------------
+router.get('/daily-report/:date', async (req, res) => {
+  try {
+    const { date } = req.params;
+    const result = await pool.query(
+      `SELECT * FROM daily_reports
+       WHERE commercial_id = $1 AND report_date = $2`,
+      [req.user.id, date]
+    );
+    res.json(result.rows[0] || null);
+  } catch (err) {
+    console.error('[DAILY-REPORT GET] Erreur:', err);
+    res.status(500).json({ error: 'Erreur serveur.' });
   }
 });
 
