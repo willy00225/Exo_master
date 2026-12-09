@@ -78,6 +78,9 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
   const [challengeResult, setChallengeResult] = useState(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  // [FIX] Deux états ajoutés pour rendre le bug « Terminer » visible et éviter le double-clic
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
   const timerRef = useRef(null);
   const handleSubmitRef = useRef(() => {});
 
@@ -130,7 +133,7 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
     return () => clearInterval(timerRef.current);
   }, [quizId, challengeId]);
 
-  // Chargement des messages — polling augmenté à 5s + pause onglet caché
+  // Chargement des messages — polling augmenté à 5s + pause onglet caché (inchangé)
   useEffect(() => {
     if (!isChallenge) return;
 
@@ -164,7 +167,7 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
     };
 
     fetchMessages();
-    chatPollingRef.current = setInterval(fetchMessages, 5000); // ⬆️ 3s → 5s
+    chatPollingRef.current = setInterval(fetchMessages, 5000);
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
@@ -182,7 +185,7 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
     };
   }, [challengeId, isChallenge, lastReadMessageId, retryCount, user?.id]);
 
-  // Auto-scroll
+  // Auto-scroll (inchangé)
   useEffect(() => {
     if (messagesEndRef.current && shouldAutoScroll) {
       messagesEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -247,10 +250,13 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
     }
   };
 
-  // Soumission du quiz
+  // [FIX] Soumission du quiz — guard anti double-clic + erreur visible + log détaillé
   const handleSubmit = useCallback(async () => {
-    if (submitted) return;
+    if (submitted || submitting) return;
     clearInterval(timerRef.current);
+    setSubmitError(null);
+    setSubmitting(true);
+
     const ansArray = Object.entries(answers).map(([qId, opt]) => ({
       questionId: parseInt(qId),
       selectedOption: opt,
@@ -277,13 +283,29 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
             setChallengeResult({ ...status, isWinner, isDraw });
           }
         } catch (err) {
-          console.error(err);
+          console.error('[QuizGame] Erreur status challenge:', err);
         }
       }
     } catch (err) {
-      console.error(err);
+      // [FIX] On rend l'erreur visible au lieu de l'avaler silencieusement
+      console.error('[QuizGame] Échec submit:', {
+        url: submitUrl,
+        payload: { attempt_id: attemptId, answersCount: ansArray.length, time_spent: timeLimit - timeLeft },
+        status: err.response?.status,
+        data: err.response?.data,
+        message: err.message,
+      });
+      const msg =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        (err.response
+          ? `Erreur ${err.response.status} — la soumission a échoué.`
+          : 'Impossible de contacter le serveur. Vérifie ta connexion.');
+      setSubmitError(msg);
+    } finally {
+      setSubmitting(false);
     }
-  }, [answers, attemptId, timeLimit, timeLeft, quizId, challengeId, submitted, user]);
+  }, [answers, attemptId, timeLimit, timeLeft, quizId, challengeId, submitted, submitting, user]);
 
   useEffect(() => {
     handleSubmitRef.current = handleSubmit;
@@ -515,9 +537,19 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
             Suivant <ChevronRight size={18} />
           </button>
         ) : (
-          <Button onClick={handleSubmit} className="px-6 py-2 text-lg">
-            Terminer le quiz
-          </Button>
+          // [FIX] Bouton Terminer : message d'erreur visible + état "Envoi en cours…"
+          <div className="flex flex-col items-end gap-2">
+            {submitError && (
+              <p className="text-sm text-red-400 max-w-xs text-right">{submitError}</p>
+            )}
+            <Button
+              onClick={handleSubmit}
+              disabled={submitting}
+              className={`px-6 py-2 text-lg ${submitting ? 'opacity-60 pointer-events-none' : ''}`}
+            >
+              {submitting ? 'Envoi en cours…' : 'Terminer le quiz'}
+            </Button>
+          </div>
         )}
       </div>
 
