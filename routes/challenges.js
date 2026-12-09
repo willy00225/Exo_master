@@ -482,11 +482,16 @@ router.get("/:id/status", async (req, res) => {
   try {
     const challengeId = req.params.id;
     const userId = req.user.id;
-    // [FIX] Sécurité : on ne peut voir le statut que d'un challenge auquel on participe
-    // (évite la fuite de scores/winner_id à des tiers qui connaîtraient l'ID)
+    // [GAME] Sécurité + noms des joueurs : le front peut afficher « Le vainqueur est Awa »
     const result = await pool.query(
-      `SELECT * FROM challenges
-       WHERE id = $1 AND (challenger_id = $2 OR challenged_id = $2)`,
+      `SELECT c.*,
+              u1.name AS challenger_name,
+              u2.name AS challenged_name
+       FROM challenges c
+       JOIN users u1 ON c.challenger_id = u1.id
+       JOIN users u2 ON c.challenged_id = u2.id
+       WHERE c.id = $1
+         AND (c.challenger_id = $2 OR c.challenged_id = $2)`,
       [challengeId, userId]
     );
     if (result.rows.length === 0) {
