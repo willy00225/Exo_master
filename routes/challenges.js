@@ -10,6 +10,12 @@ router.use(auth);
 router.use(presence);
 router.use(subscription);
 
+// [FIX] Utilitaire : calcul du temps limite (fallback si le quiz n'a pas de time_limit)
+const calculateTimeLimit = (difficulty, questionCount) => {
+  const baseTime = { easy: 45, medium: 60, hard: 90, very_hard: 120 };
+  return (baseTime[difficulty] || 60) * questionCount;
+};
+
 // ------------------------------------------------------------------
 // GET /api/challenges/pending – Défis reçus et envoyés en cours
 // ------------------------------------------------------------------
@@ -75,6 +81,8 @@ router.get("/history", async (req, res) => {
     const userId = req.user.id;
 
     const result = await pool.query(
+      // [FIX] On filtre sur status = 'completed' au lieu de winner_id IS NOT NULL
+      // pour afficher aussi les matchs nuls (qui ont winner_id = NULL mais status = 'completed')
       `SELECT c.id, c.challenger_id, c.challenged_id, c.quiz_id,
               c.challenger_score, c.challenged_score, c.winner_id,
               u1.name AS challenger_name, u2.name AS challenged_name,
@@ -84,7 +92,7 @@ router.get("/history", async (req, res) => {
        JOIN users u2 ON c.challenged_id = u2.id
        JOIN quizzes q ON c.quiz_id = q.id
        WHERE (c.challenger_id = $1 OR c.challenged_id = $1)
-         AND c.winner_id IS NOT NULL
+         AND c.status = 'completed'
        ORDER BY c.completed_at DESC`,
       [userId]
     );
@@ -141,22 +149,25 @@ router.get("/available-opponents", async (req, res) => {
     const userId = req.user.id;
     const { subject_id, chapter_id, page = 1, limit = 10, search = '' } = req.query;
 
+    // [FIX] Normalisation des paramètres de pagination
+    const pageNum = parseInt(page) || 1;
+    const limitNum = parseInt(limit) || 10;
+    const offset = (pageNum - 1) * limitNum;
+
     // Récupérer le groupe de l'utilisateur
     const userGroup = await pool.query(
       `SELECT group_id FROM user_groups WHERE user_id = $1 LIMIT 1`,
       [userId]
     );
     if (userGroup.rows.length === 0) {
-      return res.json({ opponents: [], total: 0, page: 1, totalPages: 0 });
+      // [FIX] Utiliser pageNum au lieu de la constante 1
+      return res.json({ opponents: [], total: 0, page: pageNum, totalPages: 0 });
     }
 
     const groupId = userGroup.rows[0].group_id;
-    const offset = (parseInt(page) - 1) * parseInt(limit);
 
-    // Requête de base
-    let query = `
-      SELECT u.id, u.name, u.last_seen,
-             (u.last_seen > NOW() - INTERVAL '5 minutes') AS is_online
+    // Construction des filtres
+    let whereClause = `
       FROM users u
       JOIN user_groups ug ON u.id = ug.user_id
       WHERE ug.group_id = $1
@@ -165,37 +176,44 @@ router.get("/available-opponents", async (req, res) => {
     `;
     const params = [groupId, userId];
 
-    // Filtres matière/chapitre (via les quiz disponibles)
     if (subject_id) {
-      query += ` AND EXISTS (
+      // [FIX] Bug de paramètre corrigé : $3 était utilisé à la fois pour subject_id ET chapter_id.
+      // Maintenant les deux paramètres sont distincts ($3 pour subject_id, $4 pour chapter_id).
+      whereClause += ` AND EXISTS (
         SELECT 1 FROM quizzes q
-        WHERE q.group_id = $1 AND q.subject_id = $${params.length + 1}
-          AND ($3::int IS NULL OR q.chapter_id = $3)
+        WHERE q.group_id = $1
+          AND q.subject_id = $${params.length + 1}
+          AND ($${params.length + 2}::int IS NULL OR q.chapter_id = $${params.length + 2})
       )`;
       params.push(subject_id, chapter_id || null);
     }
 
     if (search.trim()) {
-      query += ` AND u.name ILIKE $${params.length + 1}`;
+      whereClause += ` AND u.name ILIKE $${params.length + 1}`;
       params.push(`%${search.trim()}%`);
     }
 
-    // Compter le total
-    const countQuery = `SELECT COUNT(*) FROM (${query}) AS total`;
-    const countResult = await pool.query(countQuery, params);
-    const total = parseInt(countResult.rows[0].count);
+    // [FIX] Une seule requête avec COUNT(*) OVER() au lieu de deux requêtes identiques
+    const finalQuery = `
+      SELECT u.id, u.name, u.last_seen,
+             (u.last_seen > NOW() - INTERVAL '5 minutes') AS is_online,
+             COUNT(*) OVER() AS full_count
+      ${whereClause}
+      ORDER BY is_online DESC, u.name ASC
+      LIMIT $${params.length + 1} OFFSET $${params.length + 2}
+    `;
+    params.push(limitNum, offset);
 
-    // Pagination
-    query += ` ORDER BY is_online DESC, u.name ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-    params.push(parseInt(limit), offset);
-
-    const opponents = await pool.query(query, params);
+    const result = await pool.query(finalQuery, params);
+    const total = result.rows.length > 0 ? parseInt(result.rows[0].full_count) : 0;
+    // On retire `full_count` de chaque ligne pour ne pas exposer un détail interne
+    const opponents = result.rows.map(({ full_count, ...rest }) => rest);
 
     res.json({
-      opponents: opponents.rows,
+      opponents,
       total,
-      page: parseInt(page),
-      totalPages: Math.ceil(total / parseInt(limit)),
+      page: pageNum,
+      totalPages: Math.ceil(total / limitNum),
     });
   } catch (err) {
     console.error(err);
@@ -277,6 +295,12 @@ router.post("/:id/start", async (req, res) => {
       return res.status(404).json({ error: "Challenge non trouvé." });
     }
 
+    // [FIX] Sécurité : on ne peut jouer que sur un challenge accepté
+    // (empêche un appel API direct de démarrer un challenge non accepté)
+    if (challenge.rows[0].status !== 'accepted') {
+      return res.status(400).json({ error: "Ce défi n'est pas encore accepté." });
+    }
+
     const challengeData = challenge.rows[0];
 
     // Vérifier qu'il n'a pas déjà démarré ou terminé ce défi
@@ -285,7 +309,8 @@ router.post("/:id/start", async (req, res) => {
        WHERE user_id = $1 AND challenge_id = $2`,
       [userId, challengeId]
     );
-    if (existingAttempt.rows.length > 0 && existingAttempt.rows[0].completed_at) {
+    // [FIX] On vérifie si AU MOINS une tentative est terminée (au lieu de la première)
+    if (existingAttempt.rows.some(r => r.completed_at)) {
       return res.status(400).json({ error: "Vous avez déjà traité ce défi." });
     }
 
@@ -321,7 +346,8 @@ router.post("/:id/start", async (req, res) => {
     res.json({
       attempt_id: attempt.rows[0].id,
       title: challengeData.title,
-      time_limit: challengeData.time_limit,
+      // [FIX] Fallback si le quiz n'a pas de time_limit (robustesse)
+      time_limit: challengeData.time_limit || calculateTimeLimit(challengeData.difficulty_filter, questions.length),
       questions: questionsForStudent,
     });
   } catch (err) {
@@ -368,8 +394,12 @@ router.post("/:id/submit", async (req, res) => {
       return NaN;
     };
 
+    // [FIX] Calcul du score ET des corrections en une seule passe.
+    // Cela évite deux problèmes :
+    //   1) `explanation` n'était jamais renvoyé (le front ne pouvait pas afficher le corrigé)
+    //   2) `isCorrect` pouvait être false alors que le score comptait la réponse (incohérence numérique)
     let score = 0;
-    questions.forEach((q) => {
+    const corrections = questions.map((q) => {
       const userAnswer = answers.find(a => a.questionId === q.id);
       const selectedOption = userAnswer ? userAnswer.selectedOption : null;
       const correctIndex = q.correct_option;
@@ -383,6 +413,16 @@ router.post("/:id/submit", async (req, res) => {
         }
       }
       if (correct) score++;
+
+      return {
+        questionId: q.id,
+        text: q.question_text,
+        options: q.options,
+        correctOption: correctIndex,
+        explanation: q.explanation || "",
+        selectedOption: selectedOption,
+        isCorrect: correct,
+      };
     });
 
     // Mettre à jour la tentative
@@ -427,14 +467,7 @@ router.post("/:id/submit", async (req, res) => {
       score,
       total: questions.length,
       percentage: Math.round((score / questions.length) * 100),
-      corrections: questions.map(q => ({
-        questionId: q.id,
-        text: q.question_text,
-        options: q.options,
-        correctOption: q.correct_option,
-        selectedOption: answers.find(a => a.questionId === q.id)?.selectedOption,
-        isCorrect: (answers.find(a => a.questionId === q.id)?.selectedOption === q.correct_option),
-      })),
+      corrections,
     });
   } catch (err) {
     console.error(err);
@@ -448,9 +481,13 @@ router.post("/:id/submit", async (req, res) => {
 router.get("/:id/status", async (req, res) => {
   try {
     const challengeId = req.params.id;
+    const userId = req.user.id;
+    // [FIX] Sécurité : on ne peut voir le statut que d'un challenge auquel on participe
+    // (évite la fuite de scores/winner_id à des tiers qui connaîtraient l'ID)
     const result = await pool.query(
-      `SELECT * FROM challenges WHERE id = $1`,
-      [challengeId]
+      `SELECT * FROM challenges
+       WHERE id = $1 AND (challenger_id = $2 OR challenged_id = $2)`,
+      [challengeId, userId]
     );
     if (result.rows.length === 0) {
       return res.status(404).json({ error: "Challenge non trouvé." });

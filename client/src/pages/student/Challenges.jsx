@@ -33,18 +33,11 @@ const Challenges = () => {
 
   useEffect(() => {
     fetchChallenges();
-
-    // Rafraîchit toutes les 30s (au lieu de 10s)
     const interval = setInterval(fetchChallenges, 30000);
-
-    // 🎯 Refresh immédiat au retour de l'onglet
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        fetchChallenges();
-      }
+      if (document.visibilityState === 'visible') fetchChallenges();
     };
     document.addEventListener('visibilitychange', handleVisibility);
-
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
@@ -97,10 +90,12 @@ const Challenges = () => {
 
   return (
     <div className="space-y-8 max-w-6xl mx-auto px-4 sm:px-6">
-      {/* En-tête avec stats rapides */}
       <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
         <h1 className="text-3xl font-bold text-white font-space-grotesk">Challenges</h1>
-        <p className="text-slate-400 mt-1">Affrontez vos camarades et mesurez votre niveau</p>
+        {/* [GAME] Sous-titre plus engageant */}
+        <p className="text-slate-400 mt-1">
+          Affrontez vos camarades, grimpez au classement et prouvez votre niveau. Chaque duel est une chance de progresser.
+        </p>
 
         <div className="flex gap-4 mt-4">
           <div className="flex items-center gap-2 bg-white/5 rounded-xl px-4 py-2 border border-white/10">
@@ -114,10 +109,8 @@ const Challenges = () => {
         </div>
       </motion.div>
 
-      {/* Bloc principal : sélection du quiz + adversaires */}
       <OpponentList onChallengeCreated={fetchChallenges} />
 
-      {/* Onglets — indicateur animé simplifié (sans layoutId ni spring) */}
       <div className="flex gap-2 border-b border-white/10 pb-1">
         {['pending', 'history'].map((tab) => (
           <button
@@ -146,7 +139,6 @@ const Challenges = () => {
                 )}
               </>
             )}
-            {/* Indicateur actif — transition CSS simple, pas de layoutId */}
             <span
               className={`absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-violet-500 to-cyan-500 transition-opacity duration-200 ${
                 activeTab === tab ? 'opacity-100' : 'opacity-0'
@@ -156,7 +148,6 @@ const Challenges = () => {
         ))}
       </div>
 
-      {/* Rendu conditionnel simple (plus d'AnimatePresence) */}
       {activeTab === 'pending' ? (
         <div className="space-y-8">
           {/* Défis reçus */}
@@ -166,7 +157,10 @@ const Challenges = () => {
               Défis reçus ({challenges.received?.length || 0})
             </h2>
             {challenges.received?.length === 0 ? (
-              <p className="text-slate-500 text-center py-4">Aucun défi reçu pour le moment.</p>
+              // [GAME] État vide encourageant
+              <p className="text-slate-400 text-center py-6 italic">
+                Aucun défi reçu pour l'instant. Reste prêt — l'arène t'attend !
+              </p>
             ) : (
               <div className="space-y-3">
                 {challenges.received.map((c) => (
@@ -225,9 +219,10 @@ const Challenges = () => {
                           <Play size={16} /> Jouer
                         </button>
                       )}
+                      {/* [GAME] Libellé clarifié : "En attente de l'adversaire" était ambigu */}
                       {c.status === 'accepted' && c.has_played && (
-                        <span className="flex items-center gap-1 text-xs text-slate-500 bg-white/5 px-3 py-2 rounded-full">
-                          <Clock size={14} /> En attente de l'adversaire
+                        <span className="flex items-center gap-1 text-xs text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 px-3 py-2 rounded-full">
+                          <Clock size={14} /> Vous avez joué — en attente de son score
                         </span>
                       )}
                     </div>
@@ -244,7 +239,10 @@ const Challenges = () => {
               Défis envoyés ({challenges.sent?.length || 0})
             </h2>
             {challenges.sent?.length === 0 ? (
-              <p className="text-slate-500 text-center py-4">Aucun défi envoyé.</p>
+              // [GAME] État vide encourageant
+              <p className="text-slate-400 text-center py-6 italic">
+                Aucun défi envoyé. Choisis un adversaire ci-dessus et lance la première manche !
+              </p>
             ) : (
               <div className="space-y-3">
                 {challenges.sent.map((c) => (
@@ -274,8 +272,16 @@ const Challenges = () => {
                         <Play size={16} /> Jouer
                       </button>
                     ) : (
-                      <span className="flex items-center gap-1 text-sm text-violet-400 bg-violet-500/10 px-3 py-2 rounded-full">
-                        <Clock size={14} /> {c.has_played ? 'En attente adverse' : 'En attente'}
+                      // [GAME] Deux libellés distincts et sans ambiguïté
+                      <span className={`flex items-center gap-1 text-sm px-3 py-2 rounded-full ${
+                        c.has_played
+                          ? 'text-cyan-400 bg-cyan-500/10'
+                          : 'text-violet-400 bg-violet-500/10'
+                      }`}>
+                        <Clock size={14} />
+                        {c.has_played
+                          ? 'Vous avez joué — en attente de son score'
+                          : "En attente d'acceptation"}
                       </span>
                     )}
                   </div>
@@ -292,7 +298,10 @@ const Challenges = () => {
               Historique des défis terminés
             </h2>
             {history.length === 0 ? (
-              <p className="text-slate-500 text-center py-4">Aucun défi terminé pour le moment.</p>
+              // [GAME] État vide encourageant
+              <p className="text-slate-400 text-center py-6 italic">
+                Aucun duel terminé pour le moment. À toi d'écrire la première victoire !
+              </p>
             ) : (
               <div className="space-y-3">
                 {history.map((c) => (

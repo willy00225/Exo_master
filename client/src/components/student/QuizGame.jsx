@@ -8,7 +8,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
-// Formatage des explications (inchangé)
 const formatExplanation = (text) => {
   if (!text) return null;
   const lines = text.split('\n').filter(line => line.trim() !== '');
@@ -21,14 +20,12 @@ const formatExplanation = (text) => {
   });
 };
 
-// Normalisation des options (inchangé)
 const normalizeOptions = (options) => {
   if (Array.isArray(options)) return options;
   if (typeof options === 'string') return options.split(' ').filter(Boolean);
   return [];
 };
 
-// Formatage du temps relatif (inchangé)
 const formatRelativeTime = (timestamp) => {
   if (!timestamp) return '';
   const now = new Date();
@@ -41,7 +38,6 @@ const formatRelativeTime = (timestamp) => {
   return msgTime.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 };
 
-// Composant TimerCirculaire (inchangé)
 const CircularTimer = ({ timeLeft, totalTime }) => {
   const radius = 24;
   const circumference = 2 * Math.PI * radius;
@@ -78,7 +74,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
   const [challengeResult, setChallengeResult] = useState(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
-  // [FIX] Deux états ajoutés pour rendre le bug « Terminer » visible et éviter le double-clic
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const timerRef = useRef(null);
@@ -102,7 +97,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
   const isChallenge = !!challengeId;
   const MAX_MESSAGE_LENGTH = 500;
 
-  // Chargement initial du quiz/challenge (inchangé)
   useEffect(() => {
     const startUrl = challengeId
       ? `/challenges/${challengeId}/start`
@@ -133,7 +127,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
     return () => clearInterval(timerRef.current);
   }, [quizId, challengeId]);
 
-  // Chargement des messages — polling augmenté à 5s + pause onglet caché (inchangé)
   useEffect(() => {
     if (!isChallenge) return;
 
@@ -145,9 +138,7 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
           const unread = newMessages.filter(msg =>
             msg.id > lastReadMessageId && msg.sender_id !== user?.id
           );
-          if (unread.length > 0) {
-            setUnreadCount(prev => prev + unread.length);
-          }
+          if (unread.length > 0) setUnreadCount(prev => prev + unread.length);
         } else if (newMessages.length > 0) {
           setLastReadMessageId(newMessages[newMessages.length - 1].id);
         }
@@ -185,7 +176,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
     };
   }, [challengeId, isChallenge, lastReadMessageId, retryCount, user?.id]);
 
-  // Auto-scroll (inchangé)
   useEffect(() => {
     if (messagesEndRef.current && shouldAutoScroll) {
       messagesEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -250,7 +240,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
     }
   };
 
-  // [FIX] Soumission du quiz — guard anti double-clic + erreur visible + log détaillé
   const handleSubmit = useCallback(async () => {
     if (submitted || submitting) return;
     clearInterval(timerRef.current);
@@ -287,7 +276,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
         }
       }
     } catch (err) {
-      // [FIX] On rend l'erreur visible au lieu de l'avaler silencieusement
       console.error('[QuizGame] Échec submit:', {
         url: submitUrl,
         payload: { attempt_id: attemptId, answersCount: ansArray.length, time_spent: timeLimit - timeLeft },
@@ -331,15 +319,11 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
   };
 
   const goToNext = () => {
-    if (currentIndex < questions.length - 1) {
-      setCurrentIndex(prev => prev + 1);
-    }
+    if (currentIndex < questions.length - 1) setCurrentIndex(prev => prev + 1);
   };
 
   const goToPrevious = () => {
-    if (currentIndex > 0) {
-      setCurrentIndex(prev => prev - 1);
-    }
+    if (currentIndex > 0) setCurrentIndex(prev => prev - 1);
   };
 
   const currentQuestion = questions[currentIndex];
@@ -369,8 +353,26 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
     );
   }
 
+  // [GAME] Écran de résultat — esprit du jeu renforcé
   if (submitted && result) {
     const hasChallengeResult = challengeResult !== null;
+
+    // [GAME] FIX bug couleur : on calcule les scores du point de vue du joueur
+    let isChallenger = false;
+    let myScore = 0;
+    let oppScore = 0;
+    if (hasChallengeResult) {
+      isChallenger = user?.id === challengeResult.challenger_id;
+      myScore = isChallenger ? challengeResult.challenger_score : challengeResult.challenged_score;
+      oppScore = isChallenger ? challengeResult.challenged_score : challengeResult.challenger_score;
+    }
+
+    // [GAME] Petit message de motivation pour le quiz solo
+    const motivation =
+      result.percentage >= 80 ? "Excellent ! Tu maîtrises ce chapitre, continue comme ça." :
+      result.percentage >= 50 ? "Bon travail ! Encore un petit effort pour viser le sans-faute." :
+      "Pas de panique — c'est en révisant qu'on progresse. Tu vas y arriver !";
+
     return (
       <div className="space-y-6 text-white">
         {isChallenge && hasChallengeResult && (
@@ -379,37 +381,85 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
             challengeResult.isDraw ? 'bg-amber-500/10 border-amber-500/30' :
             'bg-red-500/10 border-red-500/30'
           }`}>
+            {/* 🏆 VAINQUEUR — célébration + encouragement à continuer */}
             {challengeResult.isWinner ? (
               <>
-                <Trophy size={48} className="mx-auto text-cyan-400" />
-                <h2 className="text-2xl font-bold mt-2 text-cyan-400">Victoire !</h2>
-                <p className="text-slate-300">Vous avez gagné le duel !</p>
-                <div className="flex justify-center gap-4 mt-3 text-lg">
-                  <span className="text-cyan-400 font-bold">{challengeResult.challenger_score} pts</span>
-                  <span className="text-slate-500">vs</span>
-                  <span className="text-red-400 font-bold">{challengeResult.challenged_score} pts</span>
+                <Trophy size={56} className="mx-auto text-cyan-400 drop-shadow-[0_0_20px_rgba(34,211,238,0.5)]" />
+                <h2 className="text-3xl font-bold mt-3 text-cyan-400">Victoire !</h2>
+                <p className="text-lg text-slate-200 mt-2">
+                  Bravo champion ! Tu as dominé ce duel avec brio.
+                </p>
+                <p className="text-sm text-cyan-300 mt-1">
+                  Savoure ce moment — tu l'as pleinement mérité.
+                </p>
+                <div className="flex justify-center items-center gap-4 mt-5">
+                  <div className="text-center">
+                    <p className="text-xs text-slate-400 mb-1">Toi</p>
+                    <p className="text-2xl font-bold text-cyan-400">{myScore} pts</p>
+                  </div>
+                  <span className="text-slate-500 text-lg font-medium">vs</span>
+                  <div className="text-center">
+                    <p className="text-xs text-slate-400 mb-1">Adversaire</p>
+                    <p className="text-2xl font-bold text-red-400">{oppScore} pts</p>
+                  </div>
                 </div>
+                <p className="text-sm text-slate-300 mt-4">
+                  De nouveaux adversaires t'attendent — continue sur ta lancée !
+                </p>
               </>
             ) : challengeResult.isDraw ? (
+              // ⚔️ ÉGALITÉ — respect mutuel
               <>
-                <Swords size={48} className="mx-auto text-amber-400" />
-                <h2 className="text-2xl font-bold mt-2 text-amber-400">Égalité</h2>
-                <p className="text-slate-300">Aucun vainqueur !</p>
-                <div className="flex justify-center gap-4 mt-3 text-lg">
-                  <span className="text-amber-400 font-bold">{challengeResult.challenger_score} pts</span>
-                  <span className="text-slate-500">vs</span>
-                  <span className="text-amber-400 font-bold">{challengeResult.challenged_score} pts</span>
+                <Swords size={56} className="mx-auto text-amber-400" />
+                <h2 className="text-3xl font-bold mt-3 text-amber-400">Match nul — respect !</h2>
+                <p className="text-lg text-slate-200 mt-2">
+                  Vous vous êtes livrés un beau duel, à égalité parfaite.
+                </p>
+                <p className="text-sm text-amber-300 mt-1">
+                  Chacun a montré son talent — la revanche sera passionnante.
+                </p>
+                <div className="flex justify-center items-center gap-4 mt-5">
+                  <div className="text-center">
+                    <p className="text-xs text-slate-400 mb-1">Toi</p>
+                    <p className="text-2xl font-bold text-amber-400">{myScore} pts</p>
+                  </div>
+                  <span className="text-slate-500 text-lg font-medium">vs</span>
+                  <div className="text-center">
+                    <p className="text-xs text-slate-400 mb-1">Adversaire</p>
+                    <p className="text-2xl font-bold text-amber-400">{oppScore} pts</p>
+                  </div>
                 </div>
+                <p className="text-sm text-slate-300 mt-4">
+                  À quand la revanche pour départager ? Lance le prochain défi !
+                </p>
               </>
             ) : (
+              // 💪 DÉFAITE — encouragement + orientations claires
               <>
-                <XCircle size={48} className="mx-auto text-red-400" />
-                <h2 className="text-2xl font-bold mt-2 text-red-400">Défaite</h2>
-                <p className="text-slate-300">Vous avez perdu le duel...</p>
-                <div className="flex justify-center gap-4 mt-3 text-lg">
-                  <span className="text-red-400 font-bold">{challengeResult.challenger_score} pts</span>
-                  <span className="text-slate-500">vs</span>
-                  <span className="text-cyan-400 font-bold">{challengeResult.challenged_score} pts</span>
+                <XCircle size={56} className="mx-auto text-red-400" />
+                <h2 className="text-3xl font-bold mt-3 text-red-400">Défaite</h2>
+                <p className="text-lg text-slate-200 mt-2">
+                  Ne lâche rien — chaque défi te rend plus fort.
+                </p>
+                <div className="flex justify-center items-center gap-4 mt-5">
+                  <div className="text-center">
+                    <p className="text-xs text-slate-400 mb-1">Toi</p>
+                    <p className="text-2xl font-bold text-red-400">{myScore} pts</p>
+                  </div>
+                  <span className="text-slate-500 text-lg font-medium">vs</span>
+                  <div className="text-center">
+                    <p className="text-xs text-slate-400 mb-1">Adversaire</p>
+                    <p className="text-2xl font-bold text-cyan-400">{oppScore} pts</p>
+                  </div>
+                </div>
+
+                <div className="mt-5 text-left bg-white/5 rounded-xl p-4 border border-white/10">
+                  <p className="text-sm font-semibold text-white mb-2">Pour rebondir :</p>
+                  <ul className="text-sm text-slate-300 space-y-1">
+                    <li>• Revois les questions manquées ci-dessous</li>
+                    <li>• Entraîne-toi sur le même chapitre pour consolider</li>
+                    <li>• Lance un nouveau défi — la revanche t'attend !</li>
+                  </ul>
                 </div>
               </>
             )}
@@ -420,6 +470,8 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
           <h2 className="text-2xl font-bold">Résultat</h2>
           <p className="text-5xl font-bold text-violet-400">{result.score} / {result.total}</p>
           <p className="text-lg text-slate-400">{result.percentage}% de réussite</p>
+          {/* [GAME] Message de motivation */}
+          <p className="text-sm text-violet-300 italic">{motivation}</p>
         </div>
 
         <h3 className="text-xl font-semibold">Corrigé</h3>
@@ -465,7 +517,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
 
   return (
     <div className="space-y-6 text-white max-w-3xl mx-auto">
-      {/* En-tête avec progression et timer */}
       <div className="flex items-center justify-between">
         <button
           onClick={onBack}
@@ -485,7 +536,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
         <CircularTimer timeLeft={timeLeft} totalTime={timeLimit} />
       </div>
 
-      {/* Question actuelle — animation slide conservée mais plus courte */}
       <motion.div
         key={currentQuestion.id}
         initial={{ opacity: 0, x: 20 }}
@@ -520,7 +570,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
         </div>
       </motion.div>
 
-      {/* Navigation précédent/suivant */}
       <div className="flex items-center justify-between">
         <button
           onClick={goToPrevious}
@@ -537,7 +586,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
             Suivant <ChevronRight size={18} />
           </button>
         ) : (
-          // [FIX] Bouton Terminer : message d'erreur visible + état "Envoi en cours…"
           <div className="flex flex-col items-end gap-2">
             {submitError && (
               <p className="text-sm text-red-400 max-w-xs text-right">{submitError}</p>
@@ -553,7 +601,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
         )}
       </div>
 
-      {/* Chat pour les challenges */}
       {isChallenge && (
         <div className="fixed bottom-20 right-4 z-50">
           <button
@@ -569,7 +616,6 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
             )}
           </button>
 
-          {/* Chat — rendu conditionnel simple (plus d'AnimatePresence) */}
           {chatOpen && (
             <div className="absolute bottom-16 right-0 w-80 bg-slate-900 border border-white/10 rounded-2xl p-4 shadow-2xl">
               <div className="flex items-center gap-2 mb-3">
