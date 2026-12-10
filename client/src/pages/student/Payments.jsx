@@ -13,7 +13,8 @@ const Payments = () => {
 
   const fetchPayments = async () => {
     try {
-      const res = await api.get('/payments/history');
+      // [FIX] Route correcte : /payments/my (pas /payments/history)
+      const res = await api.get('/payments/my');
       setPayments(res.data);
       setError(null);
     } catch (err) {
@@ -72,7 +73,6 @@ const Payments = () => {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto px-4 sm:px-6">
-      {/* En-tête — statique */}
       <div>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
@@ -107,7 +107,8 @@ const Payments = () => {
       ) : (
         <div className="space-y-3">
           {payments.map((p) => {
-            const isCompleted = p.status === 'completed';
+            // [FIX] Statut correct : le backend utilise 'validated', pas 'completed'
+            const isCompleted = p.status === 'validated';
             const isPending = p.status === 'pending';
             const statusColor = isCompleted
               ? 'text-cyan-400 bg-cyan-500/20 border-cyan-500/30'
@@ -146,7 +147,8 @@ const Payments = () => {
                     </p>
                     <p className="text-sm text-slate-400 flex items-center gap-1">
                       <Wallet size={14} className="text-slate-400" />
-                      {p.method}
+                      {/* [FIX] Champ correct : payment_method (pas method) */}
+                      {p.payment_method || 'Manuel'}
                     </p>
                   </div>
                 </div>
@@ -154,7 +156,7 @@ const Payments = () => {
                   <span className="text-lg font-bold text-white tabular-nums">{p.amount} FCFA</span>
                   <span className={`flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium border ${statusColor}`}>
                     {statusIcon}
-                    {isCompleted ? 'Payé' : isPending ? 'En attente' : p.status}
+                    {isCompleted ? 'Payé' : isPending ? 'En attente' : 'Rejeté'}
                   </span>
                 </div>
               </div>
