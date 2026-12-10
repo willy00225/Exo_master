@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import {
   Swords, Clock, Trophy, Loader, Check, X, Play, History, User,
-  CheckCircle2
+  CheckCircle2, Trash2, AlertTriangle
 } from 'lucide-react';
 import api from '../../services/api';
 import QuizGame from '../../components/student/QuizGame';
@@ -15,6 +15,10 @@ const Challenges = () => {
   const [activeChallenge, setActiveChallenge] = useState(null);
   const [activeTab, setActiveTab] = useState('pending');
   const [actionLoading, setActionLoading] = useState({});
+  // [GAME] États pour la modale d'annulation
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelLoading, setCancelLoading] = useState(false);
+  const [cancelError, setCancelError] = useState(null);
 
   const fetchChallenges = useCallback(async () => {
     try {
@@ -64,6 +68,30 @@ const Challenges = () => {
     }
   };
 
+  // [GAME] Ouvre la modale de confirmation
+  const handleCancelRequest = (challenge) => {
+    setCancelError(null);
+    setCancelTarget(challenge);
+  };
+
+  // [GAME] Confirme l'annulation → DELETE + refresh
+  const handleCancelConfirm = async () => {
+    if (!cancelTarget) return;
+    setCancelLoading(true);
+    setCancelError(null);
+    try {
+      await api.delete(`/challenges/${cancelTarget.id}`);
+      setCancelTarget(null);
+      await fetchChallenges();
+    } catch (err) {
+      console.error(err);
+      const msg = err.response?.data?.error || "Erreur lors de l'annulation.";
+      setCancelError(msg);
+    } finally {
+      setCancelLoading(false);
+    }
+  };
+
   if (activeChallenge) {
     return (
       <QuizGame
@@ -88,11 +116,16 @@ const Challenges = () => {
   const pendingCount = (challenges.received?.length || 0) + (challenges.sent?.length || 0);
   const historyCount = history.length;
 
+  // [GAME] Détermine si un défi envoyé peut être annulé
+  const canCancel = (c) =>
+    (c.status === 'pending' || c.status === 'accepted') &&
+    c.challenger_score === null &&
+    c.challenged_score === null;
+
   return (
     <div className="space-y-8 max-w-6xl mx-auto px-4 sm:px-6">
       <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
         <h1 className="text-3xl font-bold text-white font-space-grotesk">Challenges</h1>
-        {/* [GAME] Sous-titre plus engageant */}
         <p className="text-slate-400 mt-1">
           Affrontez vos camarades, grimpez au classement et prouvez votre niveau. Chaque duel est une chance de progresser.
         </p>
@@ -157,7 +190,6 @@ const Challenges = () => {
               Défis reçus ({challenges.received?.length || 0})
             </h2>
             {challenges.received?.length === 0 ? (
-              // [GAME] État vide encourageant
               <p className="text-slate-400 text-center py-6 italic">
                 Aucun défi reçu pour l'instant. Reste prêt — l'arène t'attend !
               </p>
@@ -219,7 +251,6 @@ const Challenges = () => {
                           <Play size={16} /> Jouer
                         </button>
                       )}
-                      {/* [GAME] Libellé clarifié : "En attente de l'adversaire" était ambigu */}
                       {c.status === 'accepted' && c.has_played && (
                         <span className="flex items-center gap-1 text-xs text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 px-3 py-2 rounded-full">
                           <Clock size={14} /> Vous avez joué — en attente de son score
@@ -239,7 +270,6 @@ const Challenges = () => {
               Défis envoyés ({challenges.sent?.length || 0})
             </h2>
             {challenges.sent?.length === 0 ? (
-              // [GAME] État vide encourageant
               <p className="text-slate-400 text-center py-6 italic">
                 Aucun défi envoyé. Choisis un adversaire ci-dessus et lance la première manche !
               </p>
@@ -264,26 +294,38 @@ const Challenges = () => {
                         )}
                       </div>
                     </div>
-                    {!c.has_played && c.status === 'accepted' ? (
-                      <button
-                        onClick={() => setActiveChallenge(c.id)}
-                        className="flex items-center gap-1 bg-gradient-to-r from-amber-500 to-orange-500 text-white px-4 py-2 rounded-xl text-sm font-medium hover:shadow-md active:scale-95 transition-all min-h-[44px]"
-                      >
-                        <Play size={16} /> Jouer
-                      </button>
-                    ) : (
-                      // [GAME] Deux libellés distincts et sans ambiguïté
-                      <span className={`flex items-center gap-1 text-sm px-3 py-2 rounded-full ${
-                        c.has_played
-                          ? 'text-cyan-400 bg-cyan-500/10'
-                          : 'text-violet-400 bg-violet-500/10'
-                      }`}>
-                        <Clock size={14} />
-                        {c.has_played
-                          ? 'Vous avez joué — en attente de son score'
-                          : "En attente d'acceptation"}
-                      </span>
-                    )}
+                    <div className="flex gap-2 self-end sm:self-center items-center">
+                      {!c.has_played && c.status === 'accepted' && (
+                        <button
+                          onClick={() => setActiveChallenge(c.id)}
+                          className="flex items-center gap-1 bg-gradient-to-r from-amber-500 to-orange-500 text-white px-4 py-2 rounded-xl text-sm font-medium hover:shadow-md active:scale-95 transition-all min-h-[44px]"
+                        >
+                          <Play size={16} /> Jouer
+                        </button>
+                      )}
+                      {c.has_played && (
+                        <span className="flex items-center gap-1 text-sm text-cyan-400 bg-cyan-500/10 px-3 py-2 rounded-full">
+                          <Clock size={14} /> Vous avez joué — en attente de son score
+                        </span>
+                      )}
+                      {!c.has_played && c.status === 'pending' && (
+                        <span className="flex items-center gap-1 text-sm text-violet-400 bg-violet-500/10 px-3 py-2 rounded-full">
+                          <Clock size={14} /> En attente d'acceptation
+                        </span>
+                      )}
+
+                      {/* [GAME] Bouton Annuler — visible si aucun joueur n'a encore joué */}
+                      {canCancel(c) && (
+                        <button
+                          onClick={() => handleCancelRequest(c)}
+                          className="flex items-center gap-1 bg-white/5 text-slate-400 hover:bg-red-500/15 hover:text-red-300 border border-white/10 hover:border-red-500/30 px-3 py-2 rounded-xl text-sm font-medium active:scale-95 transition-all min-h-[44px]"
+                          title="Retirer ce défi"
+                        >
+                          <Trash2 size={15} />
+                          Annuler
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -298,7 +340,6 @@ const Challenges = () => {
               Historique des défis terminés
             </h2>
             {history.length === 0 ? (
-              // [GAME] État vide encourageant
               <p className="text-slate-400 text-center py-6 italic">
                 Aucun duel terminé pour le moment. À toi d'écrire la première victoire !
               </p>
@@ -336,6 +377,59 @@ const Challenges = () => {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* [GAME] Modale de confirmation d'annulation */}
+      {cancelTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          onClick={() => { if (!cancelLoading) setCancelTarget(null); }}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.15 }}
+            className="bg-slate-900 border border-white/10 rounded-2xl p-6 max-w-md w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3 mb-4">
+              <div className="shrink-0 w-10 h-10 rounded-full bg-red-500/20 flex items-center justify-center">
+                <AlertTriangle size={20} className="text-red-400" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-white">Annuler ce défi ?</h3>
+                <p className="text-sm text-slate-400 mt-1">
+                  <strong className="text-white">{cancelTarget.challenged_name}</strong> ne verra plus ce défi.
+                  Tu pourras en lancer un autre immédiatement.
+                </p>
+              </div>
+            </div>
+
+            {cancelError && (
+              <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg p-2 mb-3">
+                {cancelError}
+              </p>
+            )}
+
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setCancelTarget(null)}
+                disabled={cancelLoading}
+                className="px-4 py-2 rounded-lg bg-white/5 border border-white/10 text-slate-300 text-sm font-medium hover:bg-white/10 active:scale-95 transition-all disabled:opacity-50"
+              >
+                Non, garder
+              </button>
+              <button
+                onClick={handleCancelConfirm}
+                disabled={cancelLoading}
+                className="flex items-center gap-1 px-4 py-2 rounded-lg bg-gradient-to-r from-red-600 to-rose-600 text-white text-sm font-semibold hover:shadow-lg active:scale-95 transition-all disabled:opacity-50"
+              >
+                {cancelLoading ? <Loader size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                {cancelLoading ? 'Annulation…' : 'Oui, annuler'}
+              </button>
+            </div>
+          </motion.div>
         </div>
       )}
     </div>
