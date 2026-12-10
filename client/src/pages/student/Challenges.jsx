@@ -116,11 +116,14 @@ const Challenges = () => {
   const pendingCount = (challenges.received?.length || 0) + (challenges.sent?.length || 0);
   const historyCount = history.length;
 
-  // [GAME] Détermine si un défi envoyé peut être annulé
-  const canCancel = (c) =>
-    (c.status === 'pending' || c.status === 'accepted') &&
-    c.challenger_score === null &&
-    c.challenged_score === null;
+  // [GAME] Détermine si un défi envoyé peut être annulé.
+  // `!= null` couvre null ET undefined : robuste si l'API n'envoie pas les scores.
+  const canCancel = (c) => {
+    if (c.status !== 'pending' && c.status !== 'accepted') return false;
+    const challengerPlayed = c.challenger_score != null;
+    const challengedPlayed = c.challenged_score != null;
+    return !challengerPlayed && !challengedPlayed;
+  };
 
   return (
     <div className="space-y-8 max-w-6xl mx-auto px-4 sm:px-6">
