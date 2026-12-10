@@ -4,6 +4,8 @@ const pool = require("../config/db");
 const auth = require("../middleware/auth");
 const subscription = require("../middleware/subscription");
 const presence = require("../middleware/presence");
+// [NOTIF] Helper qui insère dans la table notifications + envoie le web push
+const { createNotification } = require("../utils/notificationHelper");
 
 router.use(auth);
 router.use(presence);
@@ -22,11 +24,6 @@ router.get("/pending", async (req, res) => {
   try {
     const userId = req.user.id;
 
-    // [FIX] Expiration lazy :
-    //   - pending  > 24h → ignoré
-    //   - accepted > 72h → ignoré (orphelin)
-    // + [FIX] On expose challenger_score/challenged_score pour que le front sache
-    //   si l'annulation est possible.
     const received = await pool.query(
       `SELECT c.id, c.challenger_id, c.challenged_id, c.quiz_id, c.status,
               c.challenger_score, c.challenged_score,
@@ -126,7 +123,6 @@ router.post("/", async (req, res) => {
       return res.status(400).json({ error: "Tu ne peux pas te défier toi-même." });
     }
 
-    // Anti-doublon : bloque UNIQUEMENT si CES DEUX joueurs ont déjà un défi en cours
     const existingChallenge = await pool.query(
       `SELECT id FROM challenges
        WHERE (
@@ -157,6 +153,26 @@ router.post("/", async (req, res) => {
        VALUES ($1, $2, $3, 'pending') RETURNING *`,
       [challengerId, challenged_id, quiz_id]
     );
+
+    // [NOTIF] Notifier le destinataire qu'il vient de recevoir un défi
+    try {
+      const info = await pool.query(
+        `SELECT u.name AS challenger_name, q.title AS quiz_title
+         FROM users u, quizzes q
+         WHERE u.id = $1 AND q.id = $2`,
+        [challengerId, quiz_id]
+      );
+      const challengerName = info.rows[0]?.challenger_name || "Un élève";
+      const quizTitle = info.rows[0]?.quiz_title || "un quiz";
+      await createNotification({
+        userId: challenged_id,
+        message: `⚔️ ${challengerName} te défie sur "${quizTitle}"`,
+        type: "challenge",
+        link: "/student/challenges",
+      });
+    } catch (notifErr) {
+      console.error("[challenges] Erreur notification défi reçu:", notifErr.message);
+    }
 
     res.status(201).json(result.rows[0]);
   } catch (err) {
@@ -192,11 +208,27 @@ router.delete("/:id", async (req, res) => {
       return res.status(400).json({ error: "Un joueur a déjà joué, le défi ne peut plus être annulé." });
     }
 
-    // Soft-delete : on marque 'cancelled' pour garder une trace (analytics, historique)
     await pool.query(
       `UPDATE challenges SET status = 'cancelled', completed_at = NOW() WHERE id = $1`,
       [challengeId]
     );
+
+    // [NOTIF] Informer le destinataire que le défi a été retiré
+    try {
+      const info = await pool.query(
+        `SELECT u.name FROM users u WHERE u.id = $1`,
+        [userId]
+      );
+      const challengerName = info.rows[0]?.name || "Ton adversaire";
+      await createNotification({
+        userId: c.challenged_id,
+        message: `🗑️ ${challengerName} a annulé son défi`,
+        type: "challenge",
+        link: "/student/challenges",
+      });
+    } catch (notifErr) {
+      console.error("[challenges] Erreur notification annulation:", notifErr.message);
+    }
 
     res.json({ message: "Défi annulé." });
   } catch (err) {
@@ -293,6 +325,24 @@ router.put("/:id/accept", async (req, res) => {
       `UPDATE challenges SET status = 'accepted', accepted_at = NOW() WHERE id = $1`,
       [challengeId]
     );
+
+    // [NOTIF] Informer le challenger que son défi a été accepté
+    try {
+      const info = await pool.query(
+        `SELECT u.name FROM users u WHERE u.id = $1`,
+        [userId]
+      );
+      const challengedName = info.rows[0]?.name || "Ton adversaire";
+      await createNotification({
+        userId: challenge.rows[0].challenger_id,
+        message: `✅ ${challengedName} a accepté ton défi`,
+        type: "challenge",
+        link: "/student/challenges",
+      });
+    } catch (notifErr) {
+      console.error("[challenges] Erreur notification acceptation:", notifErr.message);
+    }
+
     res.json({ message: "Défi accepté." });
   } catch (err) {
     console.error(err);
@@ -317,6 +367,24 @@ router.put("/:id/decline", async (req, res) => {
       `UPDATE challenges SET status = 'declined' WHERE id = $1`,
       [challengeId]
     );
+
+    // [NOTIF] Informer le challenger que son défi a été refusé
+    try {
+      const info = await pool.query(
+        `SELECT u.name FROM users u WHERE u.id = $1`,
+        [userId]
+      );
+      const challengedName = info.rows[0]?.name || "Ton adversaire";
+      await createNotification({
+        userId: challenge.rows[0].challenger_id,
+        message: `❌ ${challengedName} a refusé ton défi`,
+        type: "challenge",
+        link: "/student/challenges",
+      });
+    } catch (notifErr) {
+      console.error("[challenges] Erreur notification refus:", notifErr.message);
+    }
+
     res.json({ message: "Défi refusé." });
   } catch (err) {
     console.error(err);
@@ -431,7 +499,6 @@ router.post("/:id/submit", async (req, res) => {
       (userId === chal.challenged_id && chal.challenged_score !== null);
 
     if (attempt.completed_at && scoreAlreadySaved) {
-      // Idempotence : reconstruire les corrections depuis attempt.questions + attempt.score
       const questions = attempt.questions;
       const corrections = questions.map((q) => {
         const userAnswer = answers?.find(a => a.questionId === q.id);
@@ -467,8 +534,6 @@ router.post("/:id/submit", async (req, res) => {
       });
     }
 
-    // Si l'attempt est complétée MAIS que le score n'a pas été sauvegardé dans challenges
-    // → on répare (le bug observé), au lieu de bloquer l'élève.
     if (attempt.completed_at && !scoreAlreadySaved) {
       await pool.query(
         `UPDATE challenges SET ${userId === chal.challenger_id ? 'challenger_score' : 'challenged_score'} = $1, ${userId === chal.challenger_id ? 'challenger_time' : 'challenged_time'} = $2 WHERE id = $3`,
@@ -477,7 +542,6 @@ router.post("/:id/submit", async (req, res) => {
       console.warn(`[submit] Réparation : attempt ${attempt_id} était complétée sans score côté challenge ${challengeId}. Score=${attempt.score}.`);
     }
 
-    // Calcul normal (pour le cas standard)
     const questions = attempt.questions;
     const parseNumeric = (val) => {
       if (typeof val === 'number') return val;
@@ -507,6 +571,10 @@ router.post("/:id/submit", async (req, res) => {
         isCorrect: correct,
       };
     });
+
+    // [NOTIF] Trackers pour la notification de résultat (renseignés après COMMIT)
+    let challengeCompleted = false;
+    let finalChal = null;
 
     // [FIX] Transaction atomique : attempt + challenge + winner mis à jour ensemble,
     // ou aucun des trois. Évite l'état incohérent observé (attempt complétée sans score challenge).
@@ -541,6 +609,15 @@ router.post("/:id/submit", async (req, res) => {
           `UPDATE challenges SET winner_id = $1, status = 'completed', completed_at = NOW() WHERE id = $2`,
           [winner_id, challengeId]
         );
+        // [NOTIF] On mémorise qu'on vient de terminer le duel
+        challengeCompleted = true;
+        finalChal = {
+          challenger_id: updatedChal.challenger_id,
+          challenged_id: updatedChal.challenged_id,
+          challenger_score: updatedChal.challenger_score,
+          challenged_score: updatedChal.challenged_score,
+          winner_id,
+        };
       }
 
       await client.query('COMMIT');
@@ -550,6 +627,42 @@ router.post("/:id/submit", async (req, res) => {
       throw txErr;
     } finally {
       client.release();
+    }
+
+    // [NOTIF] Si le duel vient de se terminer, notifier les DEUX joueurs
+    if (challengeCompleted && finalChal) {
+      try {
+        const info = await pool.query(
+          `SELECT u1.name AS challenger_name, u2.name AS challenged_name
+           FROM users u1, users u2
+           WHERE u1.id = $1 AND u2.id = $2`,
+          [finalChal.challenger_id, finalChal.challenged_id]
+        );
+        const cName = info.rows[0]?.challenger_name || "Joueur 1";
+        const dName = info.rows[0]?.challenged_name || "Joueur 2";
+        let resultMsg;
+        if (finalChal.winner_id === finalChal.challenger_id) {
+          resultMsg = `🏆 Duel terminé : ${cName} gagne ${finalChal.challenger_score}-${finalChal.challenged_score}`;
+        } else if (finalChal.winner_id === finalChal.challenged_id) {
+          resultMsg = `🏆 Duel terminé : ${dName} gagne ${finalChal.challenged_score}-${finalChal.challenger_score}`;
+        } else {
+          resultMsg = `⚔️ Match nul ${finalChal.challenger_score}-${finalChal.challenged_score} entre ${cName} et ${dName}`;
+        }
+        await createNotification({
+          userId: finalChal.challenger_id,
+          message: resultMsg,
+          type: "challenge",
+          link: "/student/challenges",
+        });
+        await createNotification({
+          userId: finalChal.challenged_id,
+          message: resultMsg,
+          type: "challenge",
+          link: "/student/challenges",
+        });
+      } catch (notifErr) {
+        console.error("[challenges] Erreur notification résultat:", notifErr.message);
+      }
     }
 
     res.json({
