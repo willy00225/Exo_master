@@ -2,8 +2,17 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Users, Loader, X, AlertCircle, PlusCircle, MinusCircle, AlertTriangle,
+  ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import api from '../../services/api';
+
+// [PAGINATION] Génère les numéros de page avec ellipsis (1 … 4 5 6 … 20)
+const getPageNumbers = (current, total) => {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  if (current <= 4) return [1, 2, 3, 4, 5, '...', total];
+  if (current >= total - 3) return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+  return [1, '...', current - 1, current, current + 1, '...', total];
+};
 
 const Students = () => {
   const [students, setStudents] = useState([]);
@@ -17,6 +26,10 @@ const Students = () => {
   const [payments, setPayments] = useState([]);
   const [showPayments, setShowPayments] = useState(false);
   const [extendDays] = useState(30);
+
+  // [PAGINATION] État de pagination
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Charger les groupes
   useEffect(() => {
@@ -69,6 +82,11 @@ const Students = () => {
     fetchStudents();
   }, [filter]);
 
+  // [PAGINATION] Reset page à 1 dès que les filtres changent
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filter]);
+
   const handleExtend = async (studentId) => {
     if (!window.confirm(`Prolonger l'abonnement de ${extendDays} jours ?`)) return;
     try {
@@ -101,6 +119,20 @@ const Students = () => {
   };
 
   const isActive = (expires) => expires && new Date(expires) > new Date();
+
+  // [PAGINATION] Dérivés
+  const totalPages = Math.max(1, Math.ceil(students.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const endIdx = Math.min(startIdx + pageSize, students.length);
+  const paginatedStudents = students.slice(startIdx, endIdx);
+
+  // [PAGINATION] Clamp si la liste raccourcit (ex: après un filtre ou une suppression)
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(Math.max(1, totalPages));
+    }
+  }, [totalPages, currentPage]);
 
   if (loadError && !loading) {
     return (
@@ -190,74 +222,149 @@ const Students = () => {
             <p className="text-slate-400 text-lg">Aucun élève trouvé.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead className="bg-white/5 border-b border-white/10">
-                <tr>
-                  <th className="px-6 py-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Élève</th>
-                  <th className="px-6 py-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Classes</th>
-                  <th className="px-6 py-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Abonnement</th>
-                  <th className="px-6 py-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {students.map((s) => (
-                  <tr key={s.id} className="hover:bg-white/5 transition-colors">
-                    <td className="px-6 py-4">
-                      <div className="font-medium text-white">{s.name}</div>
-                      <div className="text-sm text-slate-400">{s.email}</div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex flex-wrap gap-1">
-                        {s.groups && s.groups[0] ? (
-                          s.groups.map((g) => (
-                            <span key={g.id} className="px-2 py-1 bg-violet-500/20 text-violet-300 rounded text-xs border border-violet-500/30">
-                              {g.name}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="text-slate-500">Aucune</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className={`inline-flex px-3 py-1 rounded-full text-xs font-medium border ${
-                        isActive(s.subscription_expires)
-                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
-                          : 'bg-red-500/20 text-red-400 border-red-500/30'
-                      }`}>
-                        {isActive(s.subscription_expires)
-                          ? `Actif (${new Date(s.subscription_expires).toLocaleDateString()})`
-                          : 'Expiré'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleExtend(s.id)}
-                          className="inline-flex items-center gap-1 bg-emerald-600/20 text-emerald-400 border border-emerald-600/30 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-emerald-600/30 transition-all"
-                        >
-                          <PlusCircle size={14} /> Prolonger
-                        </button>
-                        <button
-                          onClick={() => handleRevoke(s.id)}
-                          className="inline-flex items-center gap-1 bg-red-600/20 text-red-400 border border-red-600/30 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-red-600/30 transition-all"
-                        >
-                          <MinusCircle size={14} /> Révoquer
-                        </button>
-                        <button
-                          onClick={() => showPaymentHistory(s)}
-                          className="text-violet-400 hover:text-violet-300 text-sm font-medium underline underline-offset-2 transition-colors ml-2"
-                        >
-                          Paiements
-                        </button>
-                      </div>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead className="bg-white/5 border-b border-white/10">
+                  <tr>
+                    <th className="px-6 py-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Élève</th>
+                    <th className="px-6 py-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Classes</th>
+                    <th className="px-6 py-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Abonnement</th>
+                    <th className="px-6 py-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {paginatedStudents.map((s) => (
+                    <tr key={s.id} className="hover:bg-white/5 transition-colors">
+                      <td className="px-6 py-4">
+                        <div className="font-medium text-white">{s.name}</div>
+                        <div className="text-sm text-slate-400">{s.email}</div>
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex flex-wrap gap-1">
+                          {s.groups && s.groups[0] ? (
+                            s.groups.map((g) => (
+                              <span key={g.id} className="px-2 py-1 bg-violet-500/20 text-violet-300 rounded text-xs border border-violet-500/30">
+                                {g.name}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-slate-500">Aucune</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-6 py-4">
+                        <span className={`inline-flex px-3 py-1 rounded-full text-xs font-medium border ${
+                          isActive(s.subscription_expires)
+                            ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                            : 'bg-red-500/20 text-red-400 border-red-500/30'
+                        }`}>
+                          {isActive(s.subscription_expires)
+                            ? `Actif (${new Date(s.subscription_expires).toLocaleDateString()})`
+                            : 'Expiré'}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleExtend(s.id)}
+                            className="inline-flex items-center gap-1 bg-emerald-600/20 text-emerald-400 border border-emerald-600/30 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-emerald-600/30 transition-all"
+                          >
+                            <PlusCircle size={14} /> Prolonger
+                          </button>
+                          <button
+                            onClick={() => handleRevoke(s.id)}
+                            className="inline-flex items-center gap-1 bg-red-600/20 text-red-400 border border-red-600/30 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-red-600/30 transition-all"
+                          >
+                            <MinusCircle size={14} /> Révoquer
+                          </button>
+                          <button
+                            onClick={() => showPaymentHistory(s)}
+                            className="text-violet-400 hover:text-violet-300 text-sm font-medium underline underline-offset-2 transition-colors ml-2"
+                          >
+                            Paiements
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* [PAGINATION] Barre de pagination professionnelle */}
+            <div className="px-6 py-4 border-t border-white/10 flex flex-col lg:flex-row items-center justify-between gap-4">
+              {/* Info de plage */}
+              <div className="text-sm text-slate-400">
+                Affichage de{' '}
+                <span className="text-white font-medium">{startIdx + 1}</span>
+                {' '}à{' '}
+                <span className="text-white font-medium">{endIdx}</span>
+                {' '}sur{' '}
+                <span className="text-white font-medium">{students.length}</span>
+                {' '}élève{students.length > 1 ? 's' : ''}
+              </div>
+
+              {/* Sélecteur de taille de page */}
+              <div className="flex items-center gap-2 text-sm text-slate-400">
+                <span>Par page :</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="bg-white/5 border border-white/20 rounded-lg text-white px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500 transition-all"
+                >
+                  {[5, 10, 25, 50, 100].map((n) => (
+                    <option key={n} value={n} className="bg-slate-800 text-white">{n}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Navigation entre pages */}
+              {totalPages > 1 && (
+                <div className="flex items-center gap-1 flex-wrap justify-center">
+                  <button
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={safePage === 1}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 text-sm font-medium hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                    aria-label="Page précédente"
+                  >
+                    <ChevronLeft size={14} /> Préc.
+                  </button>
+
+                  {getPageNumbers(safePage, totalPages).map((p, i) =>
+                    p === '...' ? (
+                      <span key={`ellipsis-${i}`} className="px-2 text-slate-500 select-none">…</span>
+                    ) : (
+                      <button
+                        key={p}
+                        onClick={() => setCurrentPage(p)}
+                        className={`min-w-[36px] px-2 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                          p === safePage
+                            ? 'bg-gradient-to-r from-violet-600 to-cyan-600 text-white shadow-md'
+                            : 'bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10'
+                        }`}
+                        aria-current={p === safePage ? 'page' : undefined}
+                      >
+                        {p}
+                      </button>
+                    )
+                  )}
+
+                  <button
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={safePage === totalPages}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 text-sm font-medium hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                    aria-label="Page suivante"
+                  >
+                    Suiv. <ChevronRight size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
         )}
       </motion.div>
 

@@ -12,9 +12,9 @@ const webpush = require("../config/webpush");
  */
 async function createNotification({ userId, message, type = "info", link = "/" }) {
   try {
-    // 1. Insérer la notification en base (pour l'affichage dans la cloche)
+    // [FIX] Colonne "read" (pas "is_read") — et entre guillemets car mot réservé PostgreSQL
     const insertResult = await pool.query(
-      `INSERT INTO notifications (user_id, message, type, link, is_read)
+      `INSERT INTO notifications (user_id, message, type, link, "read")
        VALUES ($1, $2, $3, $4, false)
        RETURNING id`,
       [userId, message, type, link]
@@ -50,7 +50,6 @@ async function createNotification({ userId, message, type = "info", link = "/" }
         console.log(`📲 Notification push envoyée à l'utilisateur ${userId}`);
       } catch (err) {
         console.error(`❌ Erreur envoi push pour utilisateur ${userId}:`, err.message);
-        // Optionnel : supprimer l'abonnement s'il est invalide (ex: 404, 410)
         if (err.statusCode === 404 || err.statusCode === 410) {
           await pool.query("DELETE FROM push_subscriptions WHERE endpoint = $1", [sub.endpoint]);
         }

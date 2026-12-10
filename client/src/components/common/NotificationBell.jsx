@@ -12,6 +12,8 @@ const NotificationBell = () => {
   const fetchNotifs = async () => {
     try {
       const res = await api.get('/notifications');
+      // [FIX] La colonne réelle côté backend est `read` (sans underscore).
+      // On filtre donc sur !n.read pour n'afficher que les notifications non lues.
       setNotifs(res.data.filter(n => !n.read));
     } catch (e) {
       console.error(e);
@@ -21,13 +23,11 @@ const NotificationBell = () => {
   useEffect(() => {
     fetchNotifs();
 
-    // Rafraîchit toutes les 60s (au lieu de 15s) pour réduire les re-renders
     const interval = setInterval(fetchNotifs, 60000);
 
-    // 🎯 Pause l'intervalle quand l'onglet n'est pas visible (économie CPU)
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        fetchNotifs(); // refresh immédiat au retour
+        fetchNotifs();
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
@@ -38,7 +38,6 @@ const NotificationBell = () => {
     };
   }, []);
 
-  // Fermer le dropdown en cliquant à l'extérieur
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (ref.current && !ref.current.contains(e.target)) {
@@ -56,15 +55,17 @@ const NotificationBell = () => {
   const markRead = async (id, link) => {
     try {
       await api.put(`/notifications/${id}/read`);
+      // Retire immédiatement la notif de l'UI (optimistic update)
       setNotifs(prev => prev.filter(n => n.id !== id));
       setOpen(false);
 
-      // 🎯 Navigation SPA (pas de rechargement complet de la page)
       if (link) {
         navigate(link);
       }
     } catch (e) {
       console.error(e);
+      // En cas d'échec, on rafraîchit pour resynchroniser avec le serveur
+      fetchNotifs();
     }
   };
 
