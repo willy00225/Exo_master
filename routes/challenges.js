@@ -393,7 +393,7 @@ router.post("/:id/start", async (req, res) => {
 });
 
 // ------------------------------------------------------------------
-// POST /api/challenges/:id/submit
+// POST /api/challenges/:id/submit – Soumettre le score d'un challenge
 // ------------------------------------------------------------------
 router.post("/:id/submit", async (req, res) => {
   try {
@@ -401,23 +401,84 @@ router.post("/:id/submit", async (req, res) => {
     const userId = req.user.id;
     const { attempt_id, answers, time_spent } = req.body;
 
+    // [FIX] Sanitize time_spent : éviter NaN / null / undefined
+    const safeTimeSpent = Number.isFinite(Number(time_spent)) ? Math.max(0, parseInt(time_spent)) : 0;
+
     const challenge = await pool.query(
       `SELECT * FROM challenges WHERE id = $1
          AND (challenger_id = $2 OR challenged_id = $2)`,
       [challengeId, userId]
     );
-    if (challenge.rows.length === 0) return res.status(404).json({ error: "Challenge non trouvé." });
+    if (challenge.rows.length === 0) {
+      return res.status(404).json({ error: "Challenge non trouvé." });
+    }
+    const chal = challenge.rows[0];
 
+    // [FIX] Idempotence : si l'attempt existe déjà complétée, on renvoie le résultat
+    // existant au lieu de renvoyer 400 (résout le bug du retry après timeout réseau).
     const attemptCheck = await pool.query(
-      `SELECT * FROM quiz_attempts
-       WHERE id = $1 AND user_id = $2 AND challenge_id = $3 AND completed_at IS NULL`,
+      `SELECT * FROM quiz_attempts WHERE id = $1 AND user_id = $2 AND challenge_id = $3`,
       [attempt_id, userId, challengeId]
     );
     if (attemptCheck.rows.length === 0) {
-      return res.status(400).json({ error: "Tentative invalide ou déjà soumise." });
+      return res.status(400).json({ error: "Tentative invalide." });
+    }
+    const attempt = attemptCheck.rows[0];
+
+    // Si déjà complétée ET que le score est déjà dans challenges → renvoyer le résultat
+    const scoreAlreadySaved =
+      (userId === chal.challenger_id && chal.challenger_score !== null) ||
+      (userId === chal.challenged_id && chal.challenged_score !== null);
+
+    if (attempt.completed_at && scoreAlreadySaved) {
+      // Idempotence : reconstruire les corrections depuis attempt.questions + attempt.score
+      const questions = attempt.questions;
+      const corrections = questions.map((q) => {
+        const userAnswer = answers?.find(a => a.questionId === q.id);
+        const selectedOption = userAnswer ? userAnswer.selectedOption : null;
+        const correctIndex = q.correct_option;
+        let correct = (selectedOption === correctIndex);
+        if (!correct && selectedOption !== null && selectedOption !== undefined) {
+          const parseNum = (v) => {
+            if (typeof v === 'number') return v;
+            if (typeof v === 'string') return Number(v.replace(',', '.'));
+            return NaN;
+          };
+          const cv = parseNum(q.options[correctIndex]);
+          const sv = parseNum(q.options[selectedOption]);
+          if (!isNaN(cv) && !isNaN(sv)) correct = cv === sv;
+        }
+        return {
+          questionId: q.id,
+          text: q.question_text,
+          options: q.options,
+          correctOption: correctIndex,
+          explanation: q.explanation || "",
+          selectedOption,
+          isCorrect: correct,
+        };
+      });
+      return res.json({
+        score: attempt.score,
+        total: questions.length,
+        percentage: questions.length > 0 ? Math.round((attempt.score / questions.length) * 100) : 0,
+        corrections,
+        _idempotent: true,
+      });
     }
 
-    const questions = attemptCheck.rows[0].questions;
+    // Si l'attempt est complétée MAIS que le score n'a pas été sauvegardé dans challenges
+    // → on répare (le bug observé), au lieu de bloquer l'élève.
+    if (attempt.completed_at && !scoreAlreadySaved) {
+      await pool.query(
+        `UPDATE challenges SET ${userId === chal.challenger_id ? 'challenger_score' : 'challenged_score'} = $1, ${userId === chal.challenger_id ? 'challenger_time' : 'challenged_time'} = $2 WHERE id = $3`,
+        [attempt.score, safeTimeSpent, challengeId]
+      );
+      console.warn(`[submit] Réparation : attempt ${attempt_id} était complétée sans score côté challenge ${challengeId}. Score=${attempt.score}.`);
+    }
+
+    // Calcul normal (pour le cas standard)
+    const questions = attempt.questions;
     const parseNumeric = (val) => {
       if (typeof val === 'number') return val;
       if (typeof val === 'string') return Number(val.replace(',', '.'));
@@ -447,33 +508,48 @@ router.post("/:id/submit", async (req, res) => {
       };
     });
 
-    await pool.query(
-      `UPDATE quiz_attempts SET score = $1, time_spent = $2, completed_at = NOW() WHERE id = $3`,
-      [score, time_spent, attempt_id]
-    );
+    // [FIX] Transaction atomique : attempt + challenge + winner mis à jour ensemble,
+    // ou aucun des trois. Évite l'état incohérent observé (attempt complétée sans score challenge).
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
 
-    if (userId === challenge.rows[0].challenger_id) {
-      await pool.query(
-        `UPDATE challenges SET challenger_score = $1, challenger_time = $2 WHERE id = $3`,
-        [score, time_spent, challengeId]
+      await client.query(
+        `UPDATE quiz_attempts SET score = $1, time_spent = $2, completed_at = NOW() WHERE id = $3`,
+        [score, safeTimeSpent, attempt_id]
       );
-    } else {
-      await pool.query(
-        `UPDATE challenges SET challenged_score = $1, challenged_time = $2 WHERE id = $3`,
-        [score, time_spent, challengeId]
-      );
-    }
 
-    const updated = await pool.query(`SELECT * FROM challenges WHERE id = $1`, [challengeId]);
-    const chal = updated.rows[0];
-    if (chal.challenger_score !== null && chal.challenged_score !== null) {
-      let winner_id = null;
-      if (chal.challenger_score > chal.challenged_score) winner_id = chal.challenger_id;
-      else if (chal.challenged_score > chal.challenger_score) winner_id = chal.challenged_id;
-      await pool.query(
-        `UPDATE challenges SET winner_id = $1, status = 'completed', completed_at = NOW() WHERE id = $2`,
-        [winner_id, challengeId]
-      );
+      if (userId === chal.challenger_id) {
+        await client.query(
+          `UPDATE challenges SET challenger_score = $1, challenger_time = $2 WHERE id = $3`,
+          [score, safeTimeSpent, challengeId]
+        );
+      } else {
+        await client.query(
+          `UPDATE challenges SET challenged_score = $1, challenged_time = $2 WHERE id = $3`,
+          [score, safeTimeSpent, challengeId]
+        );
+      }
+
+      const updated = await client.query(`SELECT * FROM challenges WHERE id = $1`, [challengeId]);
+      const updatedChal = updated.rows[0];
+      if (updatedChal.challenger_score !== null && updatedChal.challenged_score !== null) {
+        let winner_id = null;
+        if (updatedChal.challenger_score > updatedChal.challenged_score) winner_id = updatedChal.challenger_id;
+        else if (updatedChal.challenged_score > updatedChal.challenger_score) winner_id = updatedChal.challenged_id;
+        await client.query(
+          `UPDATE challenges SET winner_id = $1, status = 'completed', completed_at = NOW() WHERE id = $2`,
+          [winner_id, challengeId]
+        );
+      }
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      console.error('[submit] Transaction échouée, rollback effectué:', txErr);
+      throw txErr;
+    } finally {
+      client.release();
     }
 
     res.json({
@@ -483,7 +559,12 @@ router.post("/:id/submit", async (req, res) => {
       corrections,
     });
   } catch (err) {
-    console.error(err);
+    console.error('[submit] Erreur:', {
+      url: req.originalUrl,
+      body: { attempt_id: req.body?.attempt_id, time_spent: req.body?.time_spent, answersCount: req.body?.answers?.length },
+      message: err.message,
+      stack: err.stack,
+    });
     res.status(500).json({ error: "Erreur lors de la soumission." });
   }
 });

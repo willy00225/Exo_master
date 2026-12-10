@@ -258,7 +258,7 @@ const QuizGame = ({ quizId, challengeId, onBack }) => {
       const res = await api.post(submitUrl, {
         attempt_id: attemptId,
         answers: ansArray,
-        time_spent: timeLimit - timeLeft,
+        time_spent: Number.isFinite(timeLimit - timeLeft) ? timeLimit - timeLeft : 0,
       });
       setResult(res.data);
       setSubmitted(true);
